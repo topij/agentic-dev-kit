@@ -681,6 +681,10 @@ author re-reading their own diff. **Cite them by name, never by number.**
     label; it does not relabel the finding itself or record coverage while the
     contradiction remains. A false record claim is deleted or shortened, with
     the resulting delta reviewed under the existing severity and scope rules.
+    Line wrapping and line length are not findings unless the repository declares
+    a width and checks it. A line break that changes what renders, such as a split
+    list item, code span or table row, or what a checker matches, is reported as
+    that defect.
 13. **Report what you reviewed, first** — required, and not as a closing note.
     Give the repo path; the `HEAD` you were **actually placed at**, which is the
     only one of these that observes your environment, since the sha you were
