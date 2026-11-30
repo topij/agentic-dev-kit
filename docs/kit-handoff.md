@@ -322,7 +322,7 @@ plan. Step 1a writes D3 into `fallback-review-panel.md` (*LOW findings: delta re
 LOW is recorded on its pull request and not ticketed. The trial runs from 2026-11-13 to 2026-12-13 (shift these
 dates if step 1a merges later). Run `post-merge-systemize backfill` and the `recorded` search the panel doc names on
 2026-11-27, 2026-12-11 and 2026-12-13, ticket each LOW recorded on two or more pull requests (operator approval), and
-judge the trial on 2026-12-13, after that day's run, against the plan's M3 inflow. The rule stays until the operator decides. Step 1b, the backlog pass, ran on 2026-11-13 with the operator's
+judge the trial on 2026-12-13, after that day's run, against the plan's M3 inflow. The rule stays until the operator decides. The first run, due 2026-11-27, ran on 2026-11-29 at `37b5885`. Its `recorded` search was complete and found no LOW still owing a ticket for recurring. It also found the record route used on safety-critical pull requests, which the rule excludes: #1440, #1441, #1442 and #1498, ticketed as #1521, #1522, #1523 and #1524 on 2026-11-30. Its report is `reports/post-merge-systemize_28d_live_2026-11-29.md` in the primary checkout, untracked. Step 1b, the backlog pass, ran on 2026-11-13 with the operator's
 approval of each batch, and each step of the plan names its tickets. Its done-when, no open issue without a priority label, held on 2026-11-13:
 `gh issue list --state open --limit 1000 --search '-label:P1 -label:P2 -label:P3'` printed none when the pass ended. The pre-repair S2 evidence is local to the primary checkout,
 under `saved_plans/s2-probe-evidence_2026-11-13/`. On 2026-11-17 the operator accepted
@@ -378,6 +378,6 @@ contributions and Codex, was completed on 2026-11-21. Lane merges remain operato
 On 2026-11-22 the operator closed #1370 (delivered by #1440) and #345 (delivered by
 #1441), and narrowed #1371 to its messages-and-prose remainder at P3. The primary
 checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [topij]` under `systemize:` (read on
-2026-11-14), so the D3 trial runs from that checkout; the tracked value stays `[]`. Time-bound: the D3 trial's systemize runs on 2026-11-27,
+2026-11-14), so the D3 trial runs from that checkout; the tracked value stays `[]`. Time-bound: the D3 trial's remaining systemize runs are on
 2026-12-11 and 2026-12-13, and its judgement on 2026-12-13 after the last run (shift these dates if step 1a merges
 later).
