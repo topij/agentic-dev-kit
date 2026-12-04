@@ -286,8 +286,9 @@ contains `dd51941b`, and dropped CodeRabbit as a configured reviewer (in-paralle
 **Owner:** #1116, #990, #1282.
 
 ▶ Next: cs-toolkit installed kit `d994f8eb` (in-parallel-oy/cs-toolkit#3091, merged 2026-11-07), after `1eddf599`
-(in-parallel-oy/cs-toolkit#3056), which dropped its `test_systemize_config.py` patch. Its next upgrade runs from
-`d994f8eb` by `upgrade.md`. #1355 stays open.
+(in-parallel-oy/cs-toolkit#3056), which dropped its `test_systemize_config.py` patch. It then installed `9ee952bb`
+(in-parallel-oy/cs-toolkit#3098, merged 2026-11-08). Its next upgrade runs from `9ee952bb` by `upgrade.md`. #1355
+stays open.
 
 ### Lite install profile
 
@@ -335,6 +336,8 @@ After the disposable GitHub App pilot on 2026-11-17, the operator retained D2.
 Issue operator-class lanes only. The operator reads and merges their pull requests.
 On 2026-11-25 the operator decided D4: the full profile is for this repository and cs-toolkit. The plan's
 step 8 lists what that drops and freezes, and its proposed, undecided shape for #1446's ticket queue.
+Step 8 also holds a proposal of 2026-12-04, not decided: lite as the one base for both profiles' documents and
+configuration.
 **Owner:** [`saved_plans/kit-assessment_2026-11-12.md`](../saved_plans/kit-assessment_2026-11-12.md).
 
 On 2026-11-18,

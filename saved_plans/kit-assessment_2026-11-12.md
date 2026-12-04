@@ -277,7 +277,8 @@ it.
 
 **Hardcoding, against Principle 10.** `origin` has no config key and is literal in
 `dev_session.sh`, `reconcile_sessions.sh`, `launch_lane.py`, `pr_watch.py` and
-`lib/triage/providers.py` (#11 covers the hook only). `state.dirname` and `vcs.forge`
+`lib/triage/providers.py` (#11, retired as not planned on 2026-12-04, covered the hook
+only). `state.dirname` and `vcs.forge`
 are declared and read by no engine (#145). `init.sh:1253` and `1281` carry literal
 copies of the lens definitions that `kit_doctor.py` renders (#990).
 
@@ -729,7 +730,9 @@ that wrote this document, taking the recommendation given for each, except D4: i
   design note is kept in case that changes. If it is built:
   generalise the lite planner, and move config migration out of interactive `init.sh`
   into a stdlib module `init.sh` calls.
-  **Tickets:** #534, #1170.
+  **Tickets:** none. #534 and #1170 were listed here until 2026-12-04. Both report
+  failures observed in `cs-toolkit`, so they pass step 8's test, and on the operator's
+  decision of that date they stay open apart from this step.
 
 ### Step 7. Split the large engines `[L · safety-critical · local]`
 
@@ -749,7 +752,8 @@ go-ahead, ticket by ticket.
   hardening, adopter-proofing) needs a failure observed in this repository or in
   `cs-toolkit`. This does not change how a review finding is handled: one above LOW is
   still repaired or taken to the operator, and D3 covers LOW findings only, with its
-  safety-critical carve-out.
+  safety-critical carve-out. `AGENTS.md`'s ground rules state this test, so a session
+  in this repository meets it without opening this file.
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
@@ -764,10 +768,10 @@ go-ahead, ticket by ticket.
 - **Frozen to repairs: the full install path.** `adopt.md`'s full profile and the
   adoption fixtures. `cs-toolkit` is installed, so `upgrade.md` is the path that is
   exercised.
-- **To narrow (accepted; the ticket edit is pending):** reviewer profiles (#796) to
-  what `cs-toolkit` itself needs. The ticket is unchanged until the operator approves
-  the edit. Partial
-  adoption's capability negotiation (#454) is proposed for retirement as not planned.
+- **Retired as not planned on 2026-11-26, each on the operator's decision:** reviewer
+  profiles (#796) and partial adoption's capability negotiation (#454). The operator
+  first accepted narrowing #796 to what `cs-toolkit` itself needs; #796's closing
+  comment records that this was nothing on that date, and when to reopen it.
 - **Kept:** what `cs-toolkit` installs, `upgrade.md`, two-runtime parity (the
   operator said on 2026-11-25 that `cs-toolkit` uses Codex), lite, the lane stack, steps 2d and 6a,
   and steps 3d, 3e, 4 and 5, which lower the cost of owning what remains. The adoption
@@ -780,6 +784,20 @@ go-ahead, ticket by ticket.
   and no new engine, run as a scheduled cloud session, taking only tickets the operator
   labelled, with every pull request parked for the operator. It waits on `cs-toolkit`'s
   cloud pilot, as #1446's comment says.
+- **One base for both profiles (proposed on 2026-12-04, not decided).** Lite's workflow
+  documents (`lite-session-start.md`, `lite-wrap-up.md`, `lite-review.md`) are separate
+  documents from full's; the clauses marked `lite:begin` are the parts a test holds
+  equal. The proposal: lite becomes the base for documents and configuration (the
+  handoff, the friction inbox, the session-start briefing, the handoff test and the core
+  config keys), and full's workflows are generated as that base plus forge reads,
+  pull-request review, lanes and triage. Lite keeps growing the way it has so far, by
+  optional config keys (the risk tier in #1358, `vcs.protected_branch` in #1362,
+  `backlog.path` in #1399), added when an install needs one, and installs no engine.
+  Not proposed: add-on modules that an adopter composes. Step 6b, the smaller form of
+  that, was dropped on 2026-11-25; revisit it when a lite project needs one capability
+  of full. If the operator takes the proposal, it is the target shape for steps 5a to 5c
+  and for *Missed opportunities* item 7. Writing it here re-scopes none of them. Not
+  measured: how much of full a pull-request review on top of lite would bring with it.
 
 ### The first three
 
