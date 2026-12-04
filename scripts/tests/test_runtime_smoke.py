@@ -1137,6 +1137,27 @@ def test_a_group_the_stop_took_before_the_claim_is_not_watched(tmp_path, monkeyp
     assert invocation["returncode"] == -signal.SIGTERM
 
 
+def test_no_worker_claims_a_group_once_the_stop_has_begun(tmp_path, monkeypatch, registry):
+    """The stop has begun but has not yet reaped the group: the worker still leaves it
+    alone, so the stop is its only reaper."""
+    claim = rs._claim
+    pids = []
+
+    def stop_begun(group):
+        with rs._LIVE_LOCK:
+            rs._STOPPING = True
+        pids.append(group)
+        return claim(group)
+
+    monkeypatch.setattr(rs, "_claim", stop_begun)
+    invocation = rs.run_child(["bash", "-c", "sleep 30"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=30, log_dir=tmp_path, name="begun")
+    assert invocation["error"] == "stopped by the run's stop before the client was watched"
+    assert invocation["returncode"] is None and not registry[pids[0]].claimed
+    assert rs.stop_live_children(grace=1) == []
+    assert not registry
+
+
 def test_a_group_that_cannot_be_observed_is_stopped_and_named_not_reaped(monkeypatch, registry):
     """An observer that cannot answer (a failing `ps`, say) must not end the stop before
     SIGKILL, nor have a leader reaped on a guess (#1516, round 1)."""
