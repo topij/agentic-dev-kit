@@ -605,9 +605,13 @@ def stop_live_children(grace: float = 5) -> list[int]:
                 break
             time.sleep(0.1)
     # What outlived SIGKILL as well, for the caller to name rather than to claim
-    # stopped. A group its worker still holds but that has settled is not named: its
-    # worker reaps it.
+    # stopped. An unclaimed group that settled after the last poll is reaped here, not
+    # left registered; a group its worker still holds but that has settled is not
+    # named: its worker reaps it.
     with _LIVE_LOCK:
+        for group, held in sorted(_LIVE_GROUPS.items()):
+            if not held.claimed:
+                _reap_if_settled(group)
         return [group for group in sorted(_LIVE_GROUPS) if not _settled(group)]
 
 

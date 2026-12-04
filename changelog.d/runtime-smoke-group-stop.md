@@ -1,6 +1,6 @@
 ## Runtime smoke runner stops client groups through the shared runner; the runner refuses group 0 and 1
 
-CHANGED (gate semantics and engine surface, #1517). Refresh `lib/subprocess_runner.py`,
+BREAKING (gate semantics and engine surface, #1517). Refresh `lib/subprocess_runner.py`,
 `tests/test_process_group_stop.py`, and, where you carry them, `runtime_smoke.py` and
 `tests/test_runtime_smoke.py` together.
 

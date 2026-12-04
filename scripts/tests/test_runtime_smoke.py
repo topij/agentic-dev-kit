@@ -985,8 +985,11 @@ def test_every_group_signal_is_sent_while_the_leader_still_holds_the_group_id(tm
     assert not registry
 
 
-def _exited_leaving_a_member() -> subprocess.Popen:
+def _exited_leaving_a_member(registry, claimed=False) -> subprocess.Popen:
+    """Registered before its exit is asserted, so a failed assert still leaves the
+    registry fixture a handle to kill the descendant with."""
     process = subprocess.Popen(["bash", "-c", "(trap '' TERM; sleep 300 & wait) & exit 0"], start_new_session=True)
+    registry[process.pid] = rs._Held(process, claimed=claimed)
     assert rs.exited_unreaped(process.pid, 15)
     return process
 
@@ -994,8 +997,7 @@ def _exited_leaving_a_member() -> subprocess.Popen:
 def test_the_stop_of_every_client_reaps_an_unclaimed_group_once_signalled(monkeypatch, registry):
     """`stop_live_children` signals only what is registered, whose leader is unreaped,
     and reaps a group no worker claims."""
-    process = _exited_leaving_a_member()
-    registry[process.pid] = rs._Held(process)
+    process = _exited_leaving_a_member(registry)
     unreaped = _signals_recording_leader_state(monkeypatch)
     assert rs.stop_live_children(grace=1) == []
     assert unreaped and all(unreaped)
@@ -1006,8 +1008,7 @@ def test_the_stop_of_every_client_leaves_a_claimed_leader_to_its_worker(monkeypa
     """A worker that holds its claim waits on its leader and signals it outside the lock,
     so the stop signals it but does not reap it from under the worker (#1516, round 1).
     Once the group has settled, the stop does not name it as a survivor."""
-    process = _exited_leaving_a_member()
-    registry[process.pid] = rs._Held(process, claimed=True)
+    process = _exited_leaving_a_member(registry, claimed=True)
     try:
         assert rs.stop_live_children(grace=0.5) == []
         assert process.returncode is None and _listed(process.pid)  # signalled, not reaped
@@ -1016,6 +1017,18 @@ def test_the_stop_of_every_client_leaves_a_claimed_leader_to_its_worker(monkeypa
         with rs._LIVE_LOCK:
             rs._reap_if_settled(process.pid)  # the worker's own reap
     assert process.returncode == 0 and not registry
+
+
+def test_an_unclaimed_group_that_settles_after_the_last_poll_is_reaped_not_left_registered(monkeypatch, registry):
+    """The final survivor scan reaps an unclaimed group that settled after the last
+    poll, rather than leaving its leader registered and unreaped while naming nothing."""
+    answers = iter([False, False])  # the SIGTERM poll, the SIGKILL poll; then settled
+    monkeypatch.setattr(rs, "_settled", lambda group: next(answers, True))
+    monkeypatch.setattr(rs, "signal_group", lambda group, signum: True)
+    waited = []
+    registry[424242] = rs._Held(types.SimpleNamespace(wait=lambda: waited.append(True) or 0))
+    assert rs.stop_live_children(grace=0) == []
+    assert waited == [True] and not registry
 
 
 def test_a_stop_from_another_thread_while_the_worker_waits_does_not_take_its_leader(tmp_path, monkeypatch,
@@ -1034,11 +1047,18 @@ def test_a_stop_from_another_thread_while_the_worker_waits_does_not_take_its_lea
     monkeypatch.setattr(rs, "exited_unreaped", signalling_wait)
     unreaped = _signals_recording_leader_state(monkeypatch)
     rows = []
+    ready = tmp_path / "trap-installed"
     worker = threading.Thread(target=lambda: rows.append(rs.run_child(
-        ["bash", "-c", "trap 'sleep 0.1; exit 0' TERM; sleep 30 & wait"], cwd=tmp_path, env=dict(os.environ),
-        stdin_text="", timeout=30, log_dir=tmp_path, name="racing")))
+        ["bash", "-c", "trap 'sleep 0.1; exit 0' TERM; : > \"$READY\"; sleep 30 & wait"], cwd=tmp_path,
+        env={**os.environ, "READY": str(ready)}, stdin_text="", timeout=30, log_dir=tmp_path, name="racing")))
     worker.start()
     assert waiting.wait(15)
+    # The worker reaching its watch does not mean bash has installed its trap yet; a
+    # SIGTERM before that would end it with -SIGTERM, not the exit 0 asserted below.
+    deadline = time.monotonic() + 15
+    while not ready.exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
     rs.stop_live_children(grace=0.5)
     worker.join(30)
     assert not worker.is_alive()
@@ -1055,7 +1075,10 @@ def test_an_observer_that_cannot_answer_is_a_row_error_and_the_group_stays_regis
     registered, unclaimed, for the run's stop, which then reaps it."""
     _quick_stops(monkeypatch)
 
+    asked = []
+
     def unanswerable(pgid):
+        asked.append(pgid)
         if failure == "unavailable":
             raise rs.GroupObserverUnavailable(f"cannot list process group {pgid}: /bin/ps exited 1")
         raise OSError(errno.EMFILE, "Too many open files")
@@ -1068,7 +1091,7 @@ def test_an_observer_that_cannot_answer_is_a_row_error_and_the_group_stays_regis
     unreaped = _signals_recording_leader_state(monkeypatch)
     invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=30, log_dir=tmp_path, name="unobserved")
-    assert invocation["error"].startswith("cannot observe the client's process group")
+    assert asked and invocation["error"].startswith(f"cannot observe the client's process group {asked[0]}: ")
     # The worker stopped the group itself, before any run's stop, its leader held.
     assert unreaped and all(unreaped)
     assert rs.invocation_ok(invocation) == invocation["error"]
