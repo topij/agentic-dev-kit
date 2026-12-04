@@ -730,9 +730,10 @@ that wrote this document, taking the recommendation given for each, except D4: i
   design note is kept in case that changes. If it is built:
   generalise the lite planner, and move config migration out of interactive `init.sh`
   into a stdlib module `init.sh` calls.
-  **Tickets:** none. #534 and #1170 were listed here until 2026-12-04. Both report
-  failures observed in `cs-toolkit`, so they pass step 8's test, and on the operator's
-  decision of that date they stay open apart from this step.
+  **Tickets:** none. #534 and #1170 were listed here until 2026-12-04. #534 reports
+  test failures observed in `cs-toolkit`'s layout. #1170 reports findings from a
+  `cs-toolkit` upgrade, some observed and some read. On the operator's decision of that
+  date both stay open apart from this step.
 
 ### Step 7. Split the large engines `[L · safety-critical · local]`
 
@@ -796,9 +797,7 @@ go-ahead, ticket by ticket.
   pull-request review, lanes and triage. Lite keeps growing the way it has so far, by
   optional config keys (the risk tier in #1358, `vcs.protected_branch` in #1362,
   `backlog.path` in #1399), added when an install needs one, and installs no engine.
-  Not proposed: add-on modules that an adopter composes. Step 6b, the smaller form of
-  that, was dropped on 2026-11-25; revisit it when a lite project needs one capability
-  of full. If the operator takes the proposal, it is the target shape for steps 5a to 5c
+  Not proposed: add-on modules that an adopter composes. If the operator takes the proposal, it is the target shape for steps 5a to 5c
   and for *Missed opportunities* item 7. Writing it here re-scopes none of them. Not
   measured: how much of full a pull-request review on top of lite would bring with it.
 
