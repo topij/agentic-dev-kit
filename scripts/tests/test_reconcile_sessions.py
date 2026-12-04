@@ -1439,7 +1439,9 @@ def test_portable_bounded_runner_reaps_after_repeated_operator_signals(
 # `lib/` wraps the real module: its `signal_group` records, at each call, whether
 # the group's leader is still this runner's unreaped child, which `ps` answers
 # with its parent pid until the reap. `answer` replaces the outcome the real call
-# returned; `empty_now` replaces `wait_group_empty`'s answer at a zero timeout.
+# returned, and with `send` false no signal is sent at all, as when every one is
+# refused; `empty_now` replaces `wait_group_empty`'s answer at a zero timeout. Each
+# `wait_group_empty` call's timeout is logged beside the signals, as `waits`.
 _RECORDING_RUNNER = """\
 import importlib.util, json, os, subprocess, sys
 
@@ -1456,11 +1458,13 @@ def signal_group(pgid, signum):
                             capture_output=True, text=True).stdout.strip()
     with open({log!r}, "a", encoding="utf-8") as log:
         log.write(json.dumps([signum, parent == str(os.getpid())]) + "\\n")
-    outcome = _signal_group(pgid, signum)
+    outcome = _signal_group(pgid, signum) if {send!r} else None
     return {answer!r} or outcome
 
 
 def wait_group_empty(pgid, timeout):
+    with open({waits!r}, "a", encoding="utf-8") as log:
+        log.write(json.dumps(timeout) + "\\n")
     if timeout == 0 and {empty_now!r} is not None:
         return {empty_now!r}
     return _wait_group_empty(pgid, timeout)
@@ -1473,13 +1477,15 @@ sys.modules[__name__] = real
 
 
 def _recording_script_dir(tmp_path: Path, answer: str | None = None,
-                          empty_now: bool | None = None) -> tuple[Path, Path]:
+                          empty_now: bool | None = None,
+                          send: bool = True) -> tuple[Path, Path]:
     script_dir = tmp_path / "engine"
     (script_dir / "lib").mkdir(parents=True)
     log = tmp_path / "group-signals.jsonl"
     (script_dir / "lib" / "subprocess_runner.py").write_text(
         _RECORDING_RUNNER.format(real=str(ENGINE_DIR / "lib" / "subprocess_runner.py"),
-                                 log=str(log), answer=answer, empty_now=empty_now),
+                                 log=str(log), answer=answer, empty_now=empty_now,
+                                 send=send, waits=str(tmp_path / "group-waits.jsonl")),
         encoding="utf-8")
     return script_dir, log
 
@@ -1588,6 +1594,40 @@ def test_portable_bounded_runner_reports_a_refused_group_signal_without_a_traceb
     assert "Traceback" not in result.stderr
     assert ("[reconcile] warning: process group" in result.stderr) is warned
     assert _recorded(log) == [(signal.SIGKILL, True)]
+
+
+def test_portable_bounded_runner_kills_its_shim_when_every_group_signal_is_refused(
+    tmp_path: Path,
+) -> None:
+    """No signal reaches the group, so only the kill by pid ends the shim (#1508).
+
+    The shim holds SIGTERM and pauses once its command exits, so without that kill
+    the final wait would block for good. A refused signal also skips the grace: no
+    wait with a timeout follows it, only the zero-timeout check behind the warning.
+    """
+    script_dir, log = _recording_script_dir(tmp_path, answer="denied", empty_now=False,
+                                            send=False)
+    pid_file = tmp_path / "command.pid"
+    # Its own stdio, so the pipes this test captures close when the runner exits.
+    sleeper = 'echo $$ > "$0"; exec sleep 30 </dev/null >/dev/null 2>&1'
+    invocation = (f"{_bounded_run_helper_source(script_dir)}\n"
+                  f"_bounded_run 0.5 sh -c {shlex.quote(sleeper)} "
+                  f"{shlex.quote(str(pid_file))}\n")
+    try:
+        result = subprocess.run(["bash", "-c", invocation], check=False, capture_output=True,
+                                text=True, timeout=10)
+    finally:
+        # Every signal was withheld, so the command outlives the run; end it here.
+        if pid_file.exists() and pid_file.read_text().strip():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid_file.read_text().strip()), signal.SIGKILL)
+
+    assert result.returncode == 124
+    assert "Traceback" not in result.stderr
+    assert "[reconcile] warning: process group" in result.stderr
+    assert _recorded(log) == [(signal.SIGTERM, True), (signal.SIGKILL, True)]
+    waits = (tmp_path / "group-waits.jsonl").read_text(encoding="utf-8").split()
+    assert [float(timeout) for timeout in waits] == [0]
 
 
 def test_portable_bounded_runner_without_the_group_stop_cannot_start(tmp_path: Path) -> None:
