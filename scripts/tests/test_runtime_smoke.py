@@ -14,12 +14,14 @@ runner expects.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -844,7 +846,7 @@ def test_a_signal_inherited_ignored_stays_ignored(monkeypatch):
 
 def test_no_client_starts_once_the_stop_has_begun(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "_STOPPING", False)
-    monkeypatch.setattr(rs, "_LIVE_GROUPS", set())
+    monkeypatch.setattr(rs, "_LIVE_GROUPS", {})
     rs.stop_live_children()
     assert rs._STOPPING
     marker = tmp_path / "started"
@@ -860,7 +862,7 @@ def test_a_client_an_interrupt_catches_mid_stop_stays_registered_until_stopped(t
     """A timeout's stop waits out its grace for a descendant that ignores SIGTERM after
     its leader has died; an interrupt in that wait must leave the group, which still has
     a member, for `stop_live_children`."""
-    monkeypatch.setattr(rs, "_LIVE_GROUPS", set())
+    monkeypatch.setattr(rs, "_LIVE_GROUPS", {})
     monkeypatch.setattr(rs, "_STOPPING", False)
     leader, descendant = tmp_path / "leader", tmp_path / "descendant"
 
@@ -880,17 +882,20 @@ def test_a_client_an_interrupt_catches_mid_stop_stays_registered_until_stopped(t
         signal.signal(signal.SIGALRM, previous)
     assert _gone(int(leader.read_text(encoding="utf-8")))
     assert len(rs._LIVE_GROUPS) == 1
+    assert not any(held.claimed for held in rs._LIVE_GROUPS.values())  # released on the way out
     assert rs.stop_live_children() == []
     assert _gone(int(descendant.read_text(encoding="utf-8")))
 
 
 def test_a_group_that_outlives_the_stop_is_named(monkeypatch):
     monkeypatch.setattr(rs, "_STOPPING", False)
-    monkeypatch.setattr(rs, "_LIVE_GROUPS", {424242})
-    monkeypatch.setattr(rs.os, "killpg", lambda _group, _signum: None)
-    monkeypatch.setattr(rs, "_group_alive", lambda _group: True)
+    monkeypatch.setattr(rs, "_LIVE_GROUPS", {424242: rs._Held(object())})
+    sent = []
+    monkeypatch.setattr(rs, "signal_group", lambda group, signum: sent.append((group, signum)) or "signalled")
+    monkeypatch.setattr(rs, "_settled", lambda _group: False)
     survivors = rs.stop_live_children(grace=0.2)
     assert survivors == [424242]
+    assert sent == [(424242, signal.SIGTERM), (424242, signal.SIGKILL)]
     assert rs.stopped(survivors) == "client process groups that outlived the stop: 424242"
     assert rs.stopped([]) == "every client process group it was running is stopped"
 
@@ -910,18 +915,242 @@ def test_what_a_stopped_run_left_at_out_is_read_from_the_disk(tmp_path, monkeypa
 
 
 def test_a_refused_signal_ends_the_stop(monkeypatch):
-    """macOS refuses a signal to a group whose only member is an unreaped zombie: the
-    stop takes the refusal for a group that is gone, and does not escalate."""
+    """macOS refuses a signal to a group whose only members are zombies (#1238): the
+    stop takes the refusal for a group with nothing left, and does not escalate. The
+    rule itself is `subprocess_runner.stop_group`'s, pinned in test_process_group_stop.py."""
     sent = []
 
     def refuse(_group, signum):
         sent.append(signum)
         raise PermissionError(1, "Operation not permitted")
 
-    monkeypatch.setattr(rs.os, "killpg", refuse)
-    rs._stop_group(types.SimpleNamespace(pid=424242, poll=lambda: 0), grace=0.1)
+    monkeypatch.setattr(os, "killpg", refuse)
+    monkeypatch.setattr(sys.modules["subprocess_runner"], "group_has_live_member", lambda _group: False)
+    assert rs._stop_group(types.SimpleNamespace(pid=424242), grace=0.1).stopped
     assert sent == [signal.SIGTERM]
-    assert rs._group_alive(424242) is False
+
+
+# ------------------------------------------------------------ group ownership (#1517)
+
+
+def _listed(pid: int) -> bool:
+    out = subprocess.run(["ps", "-o", "pid=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return out.strip() == str(pid)
+
+
+def _signals_recording_leader_state(monkeypatch) -> list[bool]:
+    """Record, at each group signal, whether the group's leader was still unreaped.
+
+    Asked of `ps`, which lists a process, a zombie included, until it is reaped (#1508).
+    """
+    unreaped: list[bool] = []
+    killpg = os.killpg
+
+    def recording(group, signum):
+        unreaped.append(_listed(group))
+        killpg(group, signum)
+
+    monkeypatch.setattr(os, "killpg", recording)
+    return unreaped
+
+
+@pytest.fixture
+def registry(monkeypatch):
+    """A fresh registry; whatever a failed test left in it is killed and reaped, not leaked."""
+    groups: dict = {}
+    monkeypatch.setattr(rs, "_LIVE_GROUPS", groups)
+    monkeypatch.setattr(rs, "_STOPPING", False)
+    yield groups
+    for pgid, held in list(groups.items()):
+        if isinstance(held.process, subprocess.Popen):
+            with contextlib.suppress(OSError):
+                os.killpg(pgid, signal.SIGKILL)
+            held.process.wait(15)
+
+
+@pytest.mark.parametrize("script", [
+    # Times out; the leader dies on SIGTERM and a descendant ignores it.
+    "(trap '' TERM; sleep 300 & wait) & wait",
+    # Exits, leaving a member in its group.
+    "(trap '' TERM; sleep 300 & wait) & sleep 0.5; exit 0",
+], ids=["timed-out", "outlived"])
+def test_every_group_signal_is_sent_while_the_leader_still_holds_the_group_id(tmp_path, monkeypatch, registry,
+                                                                               script):
+    _quick_stops(monkeypatch)
+    unreaped = _signals_recording_leader_state(monkeypatch)
+    invocation = rs.run_child(["bash", "-c", script], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=2, log_dir=tmp_path, name="held")
+    assert invocation["timed_out"] or invocation["group_outlived_client"]
+    assert unreaped and all(unreaped)
+    assert not registry
+
+
+def _exited_leaving_a_member() -> subprocess.Popen:
+    process = subprocess.Popen(["bash", "-c", "(trap '' TERM; sleep 300 & wait) & exit 0"], start_new_session=True)
+    assert rs.exited_unreaped(process.pid, 15)
+    return process
+
+
+def test_the_stop_of_every_client_reaps_an_unclaimed_group_once_signalled(monkeypatch, registry):
+    """`stop_live_children` signals only what is registered, whose leader is unreaped,
+    and reaps a group no worker claims."""
+    process = _exited_leaving_a_member()
+    registry[process.pid] = rs._Held(process)
+    unreaped = _signals_recording_leader_state(monkeypatch)
+    assert rs.stop_live_children(grace=1) == []
+    assert unreaped and all(unreaped)
+    assert process.returncode == 0 and not registry
+
+
+def test_the_stop_of_every_client_leaves_a_claimed_leader_to_its_worker(monkeypatch, registry):
+    """A worker that holds its claim waits on its leader and signals it outside the lock,
+    so the stop signals it but does not reap it from under the worker (#1516, round 1).
+    Once the group has settled, the stop does not name it as a survivor."""
+    process = _exited_leaving_a_member()
+    registry[process.pid] = rs._Held(process, claimed=True)
+    try:
+        assert rs.stop_live_children(grace=0.5) == []
+        assert process.returncode is None and _listed(process.pid)  # signalled, not reaped
+        assert process.pid in registry
+    finally:
+        with rs._LIVE_LOCK:
+            rs._reap_if_settled(process.pid)  # the worker's own reap
+    assert process.returncode == 0 and not registry
+
+
+def test_a_stop_from_another_thread_while_the_worker_waits_does_not_take_its_leader(tmp_path, monkeypatch,
+                                                                                    registry):
+    """The race #1516's round-1 adversarial lens reproduced, across real threads: the run's
+    stop runs on the main thread while a worker waits on its leader. The worker must find
+    its leader unreaped, and no signal may reach a reaped id."""
+    _quick_stops(monkeypatch)
+    waiting = threading.Event()
+    wait = rs.exited_unreaped
+
+    def signalling_wait(pid, timeout):
+        waiting.set()
+        return wait(pid, timeout)
+
+    monkeypatch.setattr(rs, "exited_unreaped", signalling_wait)
+    unreaped = _signals_recording_leader_state(monkeypatch)
+    rows = []
+    worker = threading.Thread(target=lambda: rows.append(rs.run_child(
+        ["bash", "-c", "trap 'sleep 0.1; exit 0' TERM; sleep 30 & wait"], cwd=tmp_path, env=dict(os.environ),
+        stdin_text="", timeout=30, log_dir=tmp_path, name="racing")))
+    worker.start()
+    assert waiting.wait(15)
+    rs.stop_live_children(grace=0.5)
+    worker.join(30)
+    assert not worker.is_alive()
+    assert rows[0]["error"] is None and rows[0]["returncode"] == 0
+    assert unreaped and all(unreaped)
+    assert not registry
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "oserror"])
+def test_an_observer_that_cannot_answer_is_a_row_error_and_the_group_stays_registered(
+        tmp_path, monkeypatch, registry, failure):
+    """#1517's MED: an unanswerable observer used to end the whole run with no record.
+    Now it is the row's error; the client is stopped as if it had a member left, and its
+    group stays registered, unclaimed, for the run's stop, which then reaps it."""
+    _quick_stops(monkeypatch)
+
+    def unanswerable(pgid):
+        if failure == "unavailable":
+            raise rs.GroupObserverUnavailable(f"cannot list process group {pgid}: /bin/ps exited 1")
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(rs, "group_has_live_member", unanswerable)
+    invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=30, log_dir=tmp_path, name="unobserved")
+    assert invocation["error"].startswith("cannot observe the client's process group")
+    assert rs.invocation_ok(invocation) == invocation["error"]
+    assert not invocation["timed_out"]
+    (_pgid, held), = registry.items()
+    assert not held.claimed and held.process.returncode is None
+    monkeypatch.setattr(rs, "group_has_live_member", sys.modules["subprocess_runner"].group_has_live_member)
+    assert rs.stop_live_children(grace=1) == []
+    assert not registry and held.process.returncode == 0
+
+
+def test_an_exit_the_observer_cannot_wait_on_is_a_row_error(tmp_path, monkeypatch, registry):
+    """A raw `OSError` from the exit watch (`os.waitid`, `select.kqueue`) is a row result too."""
+    _quick_stops(monkeypatch)
+
+    def cannot_watch(_pid, _timeout):
+        raise OSError(errno.ENOMEM, "Cannot allocate memory")
+
+    monkeypatch.setattr(rs, "exited_unreaped", cannot_watch)
+    invocation = rs.run_child(["bash", "-c", "sleep 30"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=30, log_dir=tmp_path, name="unwatched")
+    assert "Cannot allocate memory" in invocation["error"]
+    assert len(registry) == 1
+    monkeypatch.setattr(rs, "exited_unreaped", sys.modules["subprocess_runner"].exited_unreaped)
+    assert rs.stop_live_children(grace=1) == []  # the client was stopped; its group reaped here
+    assert not registry
+
+
+@pytest.mark.parametrize("where", ["claim", "writer"])
+def test_a_failure_between_registration_and_the_watch_leaves_the_group_to_the_stop(
+        tmp_path, monkeypatch, registry, where):
+    """#1517's LOW–MED: an exception after registration, before the worker watches its
+    client, must leave a group the run's stop reaps, not one it kills, cannot reap, and
+    names as having outlived it."""
+    _quick_stops(monkeypatch)
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError(f"failed at the {where}")
+
+    if where == "claim":
+        monkeypatch.setattr(rs, "_claim", fail)
+    else:
+        monkeypatch.setattr(rs.threading, "Thread", fail)
+    with pytest.raises(RuntimeError, match=f"failed at the {where}"):
+        rs.run_child(["bash", "-c", "sleep 30"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                     timeout=30, log_dir=tmp_path, name="failing")
+    if where == "writer":  # claimed, so the worker stopped and reaped its own group
+        assert not registry
+        return
+    (_pgid, held), = registry.items()
+    assert not held.claimed
+    unreaped = _signals_recording_leader_state(monkeypatch)
+    assert rs.stop_live_children(grace=1) == []
+    assert unreaped and all(unreaped)
+    assert not registry and held.process.returncode is not None
+
+
+def test_a_group_the_stop_took_before_the_claim_is_not_watched(tmp_path, monkeypatch, registry):
+    """The run's stop can begin between a client's registration and its worker's claim.
+    The worker then leaves the pid alone; the stop signals and reaps the group."""
+    claim = rs._claim
+    survivors = []
+
+    def stop_first(group):
+        survivors.append(rs.stop_live_children(grace=1))
+        return claim(group)
+
+    monkeypatch.setattr(rs, "_claim", stop_first)
+    invocation = rs.run_child(["bash", "-c", "sleep 30"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=30, log_dir=tmp_path, name="taken")
+    assert invocation["error"] == "stopped by the run's stop before the client was watched"
+    assert survivors == [[]] and not registry
+    assert invocation["returncode"] == -signal.SIGTERM
+
+
+def test_a_group_that_cannot_be_observed_is_stopped_and_named_not_reaped(monkeypatch, registry):
+    """An observer that cannot answer (a failing `ps`, say) must not end the stop before
+    SIGKILL, nor have a leader reaped on a guess (#1516, round 1)."""
+    registry[424242] = rs._Held(object())
+    sent = []
+    monkeypatch.setattr(rs, "signal_group", lambda group, signum: sent.append(signum) or "signalled")
+    monkeypatch.setattr(rs, "exited_unreaped", lambda _pid, _timeout: True)
+
+    def unavailable(_group):
+        raise rs.GroupObserverUnavailable("cannot list process group 424242")
+
+    monkeypatch.setattr(rs, "group_has_live_member", unavailable)
+    assert rs.stop_live_children(grace=0.2) == [424242]
+    assert sent == [signal.SIGTERM, signal.SIGKILL]
 
 
 class _GoneStream:
@@ -1118,7 +1347,8 @@ def test_the_harness_must_be_the_revisions_own_bytes(tmp_path, monkeypatch):
     (kit / "scripts" / "lib").mkdir(parents=True)
     script = kit / "scripts" / "runtime_smoke.py"
     shutil.copy2(RUNNER, script)
-    shutil.copy2(ENGINE_DIR / "lib" / "kitconfig.py", kit / "scripts" / "lib" / "kitconfig.py")
+    for helper in ("kitconfig.py", "subprocess_runner.py"):
+        shutil.copy2(ENGINE_DIR / "lib" / helper, kit / "scripts" / "lib" / helper)
     subprocess.run(["git", "init", "-q"], cwd=kit, env=env, check=True)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -1126,11 +1356,16 @@ def test_the_harness_must_be_the_revisions_own_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "SCRIPT_PATH", script.resolve())
 
     digests = rs.verify_harness(kit.resolve(), sha)
-    assert set(digests) == {"scripts/runtime_smoke.py", "scripts/lib/kitconfig.py"}
+    assert set(digests) == {"scripts/runtime_smoke.py", "scripts/lib/kitconfig.py",
+                            "scripts/lib/subprocess_runner.py"}
 
-    (kit / "scripts" / "lib" / "kitconfig.py").write_text("# edited after the commit\n", encoding="utf-8")
-    with pytest.raises(rs.Refusal, match="kitconfig.py differs"):
-        rs.verify_harness(kit.resolve(), sha)
+    for helper in ("kitconfig.py", "subprocess_runner.py"):
+        path = kit / "scripts" / "lib" / helper
+        committed = path.read_bytes()
+        path.write_text("# edited after the commit\n", encoding="utf-8")
+        with pytest.raises(rs.Refusal, match=f"{helper} differs"):
+            rs.verify_harness(kit.resolve(), sha)
+        path.write_bytes(committed)
 
 
 # ------------------------------------------------------------ fake clients

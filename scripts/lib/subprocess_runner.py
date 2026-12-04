@@ -165,13 +165,19 @@ def run_stdout(argv: list[str], *, cwd: Path | None, timeout: int, stdin_text: s
 # ``Popen.poll()``, ``communicate()``, ``send_signal()`` and ``kill()`` all reap a
 # leader that has exited, so none of them may run first.
 #
-# ``signal_group`` is this module's one ``os.killpg`` call. The engines moved onto it
-# so far, ``review_eval.py`` and ``launch_lane.py``, call these functions rather than
-# ``os.killpg``, and a test holds them to that; ``runtime_smoke.py`` (#1517) and
-# ``reconcile_sessions.sh`` (#1508) still signal groups themselves until they move.
+# ``signal_group`` is this module's one ``os.killpg`` call. The engines moved onto it,
+# ``review_eval.py``, ``launch_lane.py`` and ``runtime_smoke.py``, signal groups only
+# through these functions, and a test holds them to that; ``reconcile_sessions.sh``
+# (#1508) still signals groups itself until it moves. Which functions each engine
+# calls differs: ``review_eval.py`` uses ``signal_group`` and ``exited_unreaped``;
+# ``runtime_smoke.py`` uses ``stop_group``, ``signal_group``, ``group_has_live_member``
+# and ``exited_unreaped``.
 # ``launch_lane.py`` composes its own two legs from ``signal_group``,
 # ``exited_unreaped`` and ``wait_group_empty`` rather than call ``stop_group``: its
 # EPERM rule waits for an exiting leader (#1238), and it refuses each leg by name.
+#
+# Every function that names a group refuses a ``pgid`` below 2 with ``ValueError``:
+# ``os.killpg(0, ...)`` signals the caller's own group, and group 1 is init's.
 #
 # An observer that cannot answer (``GroupObserverUnavailable``, or a raw ``OSError``
 # from its listing) never ends a stop early: ``stop_group`` and ``wait_group_empty``
@@ -196,6 +202,12 @@ GROUP_GONE = "gone"
 GROUP_DENIED = "denied"
 
 
+def _require_group(pgid: int) -> None:
+    # 0 names the caller's own group to killpg, and 1 is init's; neither is a child's.
+    if pgid < 2:
+        raise ValueError(f"not a child's process group: {pgid}")
+
+
 def signal_group(pgid: int, signum: int) -> str:
     """Send ``signum`` (0 probes) to group ``pgid``: ``signalled``, ``gone`` or ``denied``.
 
@@ -207,6 +219,7 @@ def signal_group(pgid: int, signum: int) -> str:
     - a live member this process may not signal (another owner): something is left;
     - Linux never answers ``EPERM`` for a zombie, which it signals as a no-op.
     """
+    _require_group(pgid)
     try:
         os.killpg(pgid, signum)
     except ProcessLookupError:
@@ -229,8 +242,14 @@ def group_has_live_member(pgid: int) -> bool:
     read, rather than report a group empty that may not be.
 
     A ``/proc`` mounted with ``hidepid`` hides other owners' processes, so there a
-    member of another owner is not seen.
+    member of another owner is not seen. A ``/proc/<pid>/stat`` that cannot be read is
+    skipped, so its process counts as not live (#1520).
+
+    Not probed: on Linux, a thread-group leader whose main thread has exited while
+    its other threads run is said to read ``Z`` in ``/proc/<pid>/stat``; such a member
+    would count as not live here.
     """
+    _require_group(pgid)
     proc = Path("/proc")
     if (proc / "self" / "stat").is_file():
         return any(True for _ in _proc_live_members(proc, pgid))
@@ -247,7 +266,11 @@ def group_has_live_member(pgid: int) -> bool:
 
 
 def _proc_live_members(proc: Path, pgid: int):
-    for entry in proc.iterdir():
+    try:
+        entries = list(proc.iterdir())
+    except OSError as exc:  # EMFILE, ENFILE, ENOMEM, EACCES: the listing did not answer
+        raise GroupObserverUnavailable(f"cannot list process group {pgid}: {proc}: {exc}") from exc
+    for entry in entries:
         if not entry.name.isdecimal():
             continue
         try:
@@ -298,8 +321,8 @@ def _live_or_unknown(pgid: int) -> bool:
     try:
         return group_has_live_member(pgid)
     # Every OSError that reaches here is a listing that did not answer, and none of
-    # them is evidence the group is empty, so each counts as live:
-    # - ``/proc``'s ``iterdir`` failing (EMFILE, ENFILE, ENOMEM, EACCES);
+    # them is evidence the group is empty, so each counts as live. ``/proc``'s
+    # ``iterdir`` failing arrives as ``GroupObserverUnavailable``; the raw one left is
     # - an ``os.killpg`` probe failing other than ESRCH or EPERM, which
     #   ``signal_group`` answers itself; ESRCH, the one empty answer, never gets here.
     # A ``/proc/<pid>/stat`` read that fails is skipped inside the listing, not
@@ -312,8 +335,10 @@ def _live_or_unknown(pgid: int) -> bool:
 class GroupStop:
     """What ``stop_group`` found. ``stopped``: no live member is left.
 
-    ``denied``: a signal was refused while a live member remained, so the stop
-    ended without escalating; the caller decides whether that is a refusal.
+    ``denied``: a signal was refused (``EPERM``) and the group was not shown empty,
+    either because a live member remained or because the observer could not answer,
+    so the stop ended without escalating; the caller decides whether that is a
+    refusal.
     """
 
     stopped: bool
