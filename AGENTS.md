@@ -159,6 +159,14 @@ settled by the rules above.
   is presented. Follow
   [`ticket-execution-environment.md`](docs/agentic-dev-kit/ticket-execution-environment.md);
   `session-start` uses it to choose work compatible with its current environment.
+- **New full-profile work needs a failure observed in this repository or in
+  `in-parallel-oy/cs-toolkit`.** That covers a feature, added hardening and
+  adopter-proofing; the full profile serves only those repositories. Without one, do not
+  start or file the work: name what is missing and ask the operator. It does not change
+  how a review finding is handled. The decision, and what it drops, freezes and keeps,
+  are D4 and step 8 of
+  [`saved_plans/kit-assessment_2026-11-12.md`](saved_plans/kit-assessment_2026-11-12.md):
+  read step 8 before proposing or filing full-profile work.
 - All configuration lives in `config/dev-model.yaml`; skills and engines read it from
   there. Never hardcode a value that belongs in it.
 - The living plan is `docs/kit-handoff.md` — read at session start, and updated by
