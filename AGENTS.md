@@ -161,7 +161,8 @@ settled by the rules above.
   `session-start` uses it to choose work compatible with its current environment.
 - **New full-profile work needs a failure observed in this repository or in
   `in-parallel-oy/cs-toolkit`.** That covers a feature, added hardening and
-  adopter-proofing; the full profile serves only those repositories. It does not change
+  adopter-proofing; the full profile serves only those repositories. Without one, do not
+  start or file the work: name what is missing and ask the operator. It does not change
   how a review finding is handled. The decision, and what it drops, freezes and keeps,
   are D4 and step 8 of
   [`saved_plans/kit-assessment_2026-11-12.md`](saved_plans/kit-assessment_2026-11-12.md):

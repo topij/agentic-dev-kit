@@ -744,13 +744,15 @@ and the tests' patching can be moved to the new modules a seam at a time.
 ### Step 8. What D4 drops and freezes
 
 Added on 2026-11-25, when the operator decided D4. Steps 1 to 7 harden and consolidate;
-this step is the subtraction. The operator accepted the items below on that date, except the ones marked proposed. No
+this step is the subtraction. The operator accepted the items below on that date, except the ones marked proposed and the ones that
+carry a later date of their own. No
 ticket was changed by writing this step: retiring or editing one is the operator's
 go-ahead, ticket by ticket.
 
 - **The test for full-profile work.** New full-profile work (a feature, added
   hardening, adopter-proofing) needs a failure observed in this repository or in
-  `cs-toolkit`. This does not change how a review finding is handled: one above LOW is
+  `cs-toolkit`. Without one the work is not started or filed: the session names what is
+  missing and asks the operator. This does not change how a review finding is handled: one above LOW is
   still repaired or taken to the operator, and D3 covers LOW findings only, with its
   safety-critical carve-out. `AGENTS.md`'s ground rules state this test, so a session
   in this repository meets it without opening this file.
@@ -771,7 +773,8 @@ go-ahead, ticket by ticket.
 - **Retired as not planned on 2026-11-26, each on the operator's decision:** reviewer
   profiles (#796) and partial adoption's capability negotiation (#454). The operator
   first accepted narrowing #796 to what `cs-toolkit` itself needs; #796's closing
-  comment records that this was nothing on that date, and when to reopen it.
+  comment records that `cs-toolkit` needed none of it on that date, and when to reopen
+  the ticket.
 - **Kept:** what `cs-toolkit` installs, `upgrade.md`, two-runtime parity (the
   operator said on 2026-11-25 that `cs-toolkit` uses Codex), lite, the lane stack, steps 2d and 6a,
   and steps 3d, 3e, 4 and 5, which lower the cost of owning what remains. The adoption
