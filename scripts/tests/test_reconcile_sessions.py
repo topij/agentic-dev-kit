@@ -153,6 +153,9 @@ class Harness:
             ENGINE_DIR / "reconcile_sessions.sh", self.engine_dir / "reconcile_sessions.sh"
         )
         shutil.copy2(ENGINE_DIR / "lib" / "repo_root.sh", self.engine_dir / "lib" / "repo_root.sh")
+        # `_bounded_run` stops its process group through this module (#1508).
+        shutil.copy2(ENGINE_DIR / "lib" / "subprocess_runner.py",
+                     self.engine_dir / "lib" / "subprocess_runner.py")
         self.predicate = self.engine_dir / "lib" / "merge_predicate.py"
         shutil.copy2(ENGINE_DIR / "lib" / "merge_predicate.py", self.predicate)
         shutil.copy2(ENGINE_DIR / "pr_watch.py", self.engine_dir / "pr_watch.py")
@@ -326,11 +329,12 @@ def _tally(stdout: str) -> str:
     raise AssertionError(f"no tally line in:\n{stdout}")
 
 
-def _bounded_run_helper_source() -> str:
+def _bounded_run_helper_source(script_dir: Path = ENGINE_DIR) -> str:
+    """`_bounded_run` alone, with the `SCRIPT_DIR` it finds `lib/` under."""
     script = (ENGINE_DIR / "reconcile_sessions.sh").read_text(encoding="utf-8")
     start = script.index("_bounded_run() {")
     end = script.index("\n}\n", start) + len("\n}\n")
-    return script[start:end]
+    return f"SCRIPT_DIR={shlex.quote(str(script_dir))}\n{script[start:end]}"
 
 
 # --------------------------------------------------------------------------- #
@@ -1085,9 +1089,9 @@ def test_live_origin_reads_use_the_portable_bounded_runner(harness: Harness) -> 
     fake_python = harness.bin / "python3"
     fake_python.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = \"-c\" ] && [ \"$4\" = \"git\" ] && "
-        "[ \"$7\" = \"ls-remote\" ]; then\n"
-        "  shift 2\n"
+        "if [ \"$1\" = \"-c\" ] && [ \"$5\" = \"git\" ] && "
+        "[ \"$8\" = \"ls-remote\" ]; then\n"
+        "  shift 3\n"
         f"  printf '%s\\n' \"$*\" >> \"{timeout_log}\"\n"
         "  exit 124\n"
         "fi\n"
@@ -1117,9 +1121,9 @@ def test_forge_reads_use_the_portable_bounded_runner(harness: Harness) -> None:
     fake_python = harness.bin / "python3"
     fake_python.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = \"-c\" ] && [ \"$3\" = \"10\" ] && "
-        "[ \"$4\" = \"gh\" ]; then\n"
-        "  shift 2\n"
+        "if [ \"$1\" = \"-c\" ] && [ \"$4\" = \"10\" ] && "
+        "[ \"$5\" = \"gh\" ]; then\n"
+        "  shift 3\n"
         f"  printf '%s\\n' \"$*\" >> \"{timeout_log}\"\n"
         "  exit 124\n"
         "fi\n"
@@ -1148,9 +1152,9 @@ def test_held_probe_uses_the_portable_bounded_runner(harness: Harness) -> None:
     fake_python = harness.bin / "python3"
     fake_python.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = \"-c\" ] && [ \"$3\" = \"60\" ] && "
-        "[ \"$4\" = \"env\" ]; then\n"
-        "  shift 2\n"
+        "if [ \"$1\" = \"-c\" ] && [ \"$4\" = \"60\" ] && "
+        "[ \"$5\" = \"env\" ]; then\n"
+        "  shift 3\n"
         f"  printf '%s\\n' \"$*\" >> \"{timeout_log}\"\n"
         "  exit 124\n"
         "fi\n"
@@ -1428,6 +1432,175 @@ def test_portable_bounded_runner_reaps_after_repeated_operator_signals(
         -signal.SIGTERM,
         128 + signal.SIGTERM,
     }
+
+
+
+# The runner's group signals go through lib/subprocess_runner.py (#1508). A stand-in
+# `lib/` wraps the real module: its `signal_group` records, at each call, whether
+# the group's leader is still this runner's unreaped child, which `ps` answers
+# with its parent pid until the reap. `answer` replaces the outcome the real call
+# returned; `empty_now` replaces `wait_group_empty`'s answer at a zero timeout.
+_RECORDING_RUNNER = """\
+import importlib.util, json, os, subprocess, sys
+
+_spec = importlib.util.spec_from_file_location("_real_subprocess_runner", {real!r})
+real = importlib.util.module_from_spec(_spec)
+sys.modules["_real_subprocess_runner"] = real
+_spec.loader.exec_module(real)
+_signal_group = real.signal_group
+_wait_group_empty = real.wait_group_empty
+
+
+def signal_group(pgid, signum):
+    parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(pgid)],
+                            capture_output=True, text=True).stdout.strip()
+    with open({log!r}, "a", encoding="utf-8") as log:
+        log.write(json.dumps([signum, parent == str(os.getpid())]) + "\\n")
+    outcome = _signal_group(pgid, signum)
+    return {answer!r} or outcome
+
+
+def wait_group_empty(pgid, timeout):
+    if timeout == 0 and {empty_now!r} is not None:
+        return {empty_now!r}
+    return _wait_group_empty(pgid, timeout)
+
+
+real.signal_group = signal_group
+real.wait_group_empty = wait_group_empty
+sys.modules[__name__] = real
+"""
+
+
+def _recording_script_dir(tmp_path: Path, answer: str | None = None,
+                          empty_now: bool | None = None) -> tuple[Path, Path]:
+    script_dir = tmp_path / "engine"
+    (script_dir / "lib").mkdir(parents=True)
+    log = tmp_path / "group-signals.jsonl"
+    (script_dir / "lib" / "subprocess_runner.py").write_text(
+        _RECORDING_RUNNER.format(real=str(ENGINE_DIR / "lib" / "subprocess_runner.py"),
+                                 log=str(log), answer=answer, empty_now=empty_now),
+        encoding="utf-8")
+    return script_dir, log
+
+
+def _recorded(log: Path) -> list[tuple[int, bool]]:
+    return [tuple(json.loads(line)) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def _term_holding_command(tmp_path: Path, ready: Path) -> Path:
+    command = tmp_path / "term-holding.sh"
+    command.write_text(
+        "#!/bin/sh\n"
+        "trap '' HUP INT TERM\n"
+        f"printf ready > {shlex.quote(str(ready))}\n"
+        "while :; do sleep 1; done\n",
+        encoding="utf-8",
+    )
+    command.chmod(0o755)
+    return command
+
+
+def test_portable_bounded_runner_returns_a_completed_command_without_the_grace(
+    tmp_path: Path,
+) -> None:
+    """A completed command's group takes SIGKILL alone: no SIGTERM, so no grace wait.
+
+    The shim holds SIGTERM, so a SIGTERM first would wait out the whole grace on
+    every `gh` and `git` call the engine makes.
+    """
+    script_dir, log = _recording_script_dir(tmp_path)
+    command = f"{_bounded_run_helper_source(script_dir)}\n_bounded_run 30 true\n"
+
+    started = time.monotonic()
+    result = subprocess.run(["bash", "-c", command], check=False, capture_output=True,
+                            text=True, timeout=10)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert time.monotonic() - started < 1
+    assert _recorded(log) == [(signal.SIGKILL, True)]
+
+
+def test_portable_bounded_runner_signals_a_timed_out_group_while_its_leader_is_held(
+    tmp_path: Path,
+) -> None:
+    script_dir, log = _recording_script_dir(tmp_path)
+    command = _term_holding_command(tmp_path, tmp_path / "ready")
+    invocation = (f"{_bounded_run_helper_source(script_dir)}\n"
+                  f"_bounded_run 0.5 {shlex.quote(str(command))}\n")
+
+    result = subprocess.run(["bash", "-c", invocation], check=False, capture_output=True,
+                            text=True, timeout=10)
+
+    assert (result.returncode, result.stderr) == (124, "")
+    recorded = _recorded(log)
+    assert [signum for signum, _ in recorded[:1]] == [signal.SIGTERM]
+    assert recorded[-1][0] == signal.SIGKILL
+    assert all(held for _, held in recorded), recorded
+
+
+def test_portable_bounded_runner_signals_a_cancelled_group_while_its_leader_is_held(
+    tmp_path: Path,
+) -> None:
+    script_dir, log = _recording_script_dir(tmp_path)
+    ready = tmp_path / "ready"
+    command = _term_holding_command(tmp_path, ready)
+    invocation = (f"{_bounded_run_helper_source(script_dir)}\n"
+                  f"_bounded_run 30 {shlex.quote(str(command))}\n")
+    runner = subprocess.Popen(["bash", "-c", invocation], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not ready.exists():
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(runner.pid, signal.SIGKILL)
+        runner.communicate(timeout=3)
+        pytest.fail("the command did not start")
+    os.killpg(runner.pid, signal.SIGINT)
+    runner.communicate(timeout=5)
+
+    assert runner.returncode in {-signal.SIGINT, 128 + signal.SIGINT}
+    recorded = _recorded(log)
+    # The signal received is forwarded first, then the group is killed.
+    assert [signum for signum, _ in recorded[:1]] == [signal.SIGINT]
+    assert recorded[-1][0] == signal.SIGKILL
+    assert all(held for _, held in recorded), recorded
+
+
+@pytest.mark.parametrize(("empty_now", "warned"), [(True, False), (False, True)])
+def test_portable_bounded_runner_reports_a_refused_group_signal_without_a_traceback(
+    tmp_path: Path, empty_now: bool, warned: bool,
+) -> None:
+    """EPERM is an answer, not a crash (#1508): the status stays the command's.
+
+    A refused group that is shown empty (macOS's answer for a group of zombies)
+    passes silently; one that may still hold a live member is named on stderr.
+    """
+    script_dir, log = _recording_script_dir(tmp_path, answer="denied", empty_now=empty_now)
+    invocation = f"{_bounded_run_helper_source(script_dir)}\n_bounded_run 30 sh -c 'exit 3'\n"
+
+    result = subprocess.run(["bash", "-c", invocation], check=False, capture_output=True,
+                            text=True, timeout=10)
+
+    assert result.returncode == 3
+    assert "Traceback" not in result.stderr
+    assert ("[reconcile] warning: process group" in result.stderr) is warned
+    assert _recorded(log) == [(signal.SIGKILL, True)]
+
+
+def test_portable_bounded_runner_without_the_group_stop_cannot_start(tmp_path: Path) -> None:
+    script_dir = tmp_path / "engine-without-lib"
+    script_dir.mkdir()
+    invocation = f"{_bounded_run_helper_source(script_dir)}\n_bounded_run 30 true\n"
+
+    result = subprocess.run(["bash", "-c", invocation], check=False, capture_output=True,
+                            text=True, timeout=10)
+
+    assert result.returncode == 127
+    assert "could not load the process-group stop" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize("direction", ["expected-to-new", "new-to-expected"])

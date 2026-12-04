@@ -11,6 +11,7 @@ import select
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -289,6 +290,47 @@ def test_nothing_the_lens_started_outlives_it(repo, tmp_path) -> None:
     assert proc.returncode == 0, proc.stderr
     subprocess.run(["sleep", "2"], check=True)
     assert not marker.exists()
+
+
+def test_a_descendant_that_ignores_sigterm_does_not_outlive_the_lens(tmp_path) -> None:
+    """The group is killed with SIGKILL, which a descendant cannot ignore (#1508).
+
+    The descendant, not the leader, ignores SIGTERM: ``proc.kill()`` sends the
+    leader SIGKILL whatever the group got. It writes its pid only once its trap is
+    set, and the lens waits for that, so SIGTERM never finds it untrapped. It holds
+    none of the lens's output, so the run ends normally rather than time out.
+    """
+    pid_file = tmp_path / "descendant.pid"
+    script = tmp_path / "lens.py"
+    script.write_text(
+        "import subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "sys.stdin.read()\n"
+        f"pid_file = Path({str(pid_file)!r})\n"
+        "subprocess.Popen(['sh', '-c', 'trap \"\" TERM; echo $$ > \"$0\"; while :; do sleep 1; done',\n"
+        "                  str(pid_file)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "                 stderr=subprocess.DEVNULL)\n"
+        "deadline = time.monotonic() + 10\n"
+        "while time.monotonic() < deadline and not (pid_file.exists() and pid_file.read_text().strip()):\n"
+        "    time.sleep(0.01)\n"
+        "print('done')\n",
+        encoding="utf-8")
+    done = review_eval._run_lens([sys.executable, str(script)], tmp_path, "finding\n", timeout=30)
+    assert done.returncode == 0 and pid_file.read_text().strip(), done.stderr
+    pid = int(pid_file.read_text().strip())
+    try:
+        deadline = time.monotonic() + 5
+        state = "?"
+        while time.monotonic() < deadline:
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                                   text=True).stdout.strip()
+            if not state or state.startswith("Z"):
+                break
+            time.sleep(0.05)
+        assert not state or state.startswith("Z"), f"descendant {pid} outlived the lens: {state}"
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_a_lens_that_overruns_its_timeout_is_stopped_and_cleaned_up(repo, tmp_path) -> None:

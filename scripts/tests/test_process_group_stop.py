@@ -28,8 +28,8 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 import subprocess_runner as sr  # noqa: E402
 
-# The engines moved onto the shared stop. A later #1508 pull request adds
-# `reconcile_sessions.sh`'s embedded Python to this list.
+# The Python engines moved onto the shared stop. `reconcile_sessions.sh`, whose
+# Python is embedded in shell, has its own check below.
 MOVED_SITES = ("review_eval.py", "launch_lane.py", "runtime_smoke.py")
 
 
@@ -370,6 +370,17 @@ def test_a_moved_engine_never_calls_killpg_itself(site) -> None:
         pytest.skip(f"{site} is not installed here")
     tree = ast.parse(path.read_text(encoding="utf-8"))
     assert _killpg_references(tree) == [], f"{site} names killpg; stop a group through subprocess_runner"
+
+
+def test_reconcile_sessions_never_names_killpg() -> None:
+    """Its Python is embedded in shell, which `ast` cannot parse, so the whole text is read.
+
+    A word match, not a parse: a comment naming `killpg` fails this too, which is
+    the safe side.
+    """
+    path = ENGINE_DIR / "reconcile_sessions.sh"
+    assert "killpg" not in path.read_text(encoding="utf-8"), \
+        "reconcile_sessions.sh names killpg; stop a group through subprocess_runner"
 
 
 def test_the_runner_calls_killpg_in_signal_group_alone() -> None:
