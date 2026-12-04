@@ -103,7 +103,10 @@ run is interrupted or fails. An interrupt is SIGINT, SIGTERM or SIGHUP, except o
 runner inherited ignored. Once the run's own stop has begun, no further signal cuts it
 short; a signal that lands during a client's timeout stop interrupts that stop instead,
 and the group, still registered, is the run's stop to finish. When the run is
-interrupted or fails, stderr names any group that outlived even SIGKILL. Once its
+interrupted or fails, stderr names any group that outlived even SIGKILL. A group the
+runner cannot observe (its process listing fails, say) is stopped the same way, as if
+it still had a member, and its row records the error rather than ending the run; the
+group stays registered, so an interrupt's stop reaches it again. Once its
 arguments are parsed, a stream whose reader is gone leaves the exit status alone: it
 still tells a refused run from an interrupted or failed one, or says how the rows came
 out; what was stopped, and whether a record reached `--out`, are on stderr alone. Out
@@ -149,6 +152,14 @@ SCRIPT_PATH = Path(__file__).resolve()
 sys.path.insert(0, str(SCRIPT_PATH.parent / "lib"))
 
 from kitconfig import get, load_config, loads, repo_root  # noqa: E402
+from subprocess_runner import (  # noqa: E402
+    GroupObserverUnavailable,
+    GroupStop,
+    exited_unreaped,
+    group_has_live_member,
+    signal_group,
+    stop_group,
+)
 
 SCHEMA = "adk-runtime-smoke/1"
 PARITY_DOC = "docs/agentic-dev-kit/runtime-parity.md"
@@ -183,8 +194,44 @@ PREFLIGHT_TIMEOUT = 60
 # The process groups of the clients running now. An interrupt stops every one: a
 # client the runner abandoned would keep spending, perhaps under a trust bypass,
 # until its own timeout.
-_LIVE_GROUPS: set[int] = set()
+#
+# Keyed by group id, which is the leader's pid. A group id is safe to signal only
+# while its leader is unreaped (#1508), so a leader is reaped only under
+# `_LIVE_LOCK`, in `_reap_if_settled`, which removes it from here first: a group
+# found here under the lock is held by its unreaped leader.
+#
+# Ownership. A group is registered unclaimed. Its worker claims it under the lock as
+# the first step of its `try` (`_claim`) and releases the claim as the first step of
+# its `finally`, so every way out of the worker, an exception included, leaves it
+# unclaimed. While claimed, the worker alone reaps it: it waits on the leader and
+# signals the group outside the lock, and a second reaper could free the id under
+# it. Who does what, in each state:
+#
+# | registered | claim    | signals                         | reaps                       |
+# |------------|----------|---------------------------------|-----------------------------|
+# | yes        | held     | its worker; the run's stop      | its worker, once settled    |
+# | yes        | released | the run's stop                  | the run's stop, once settled |
+# | no         | -        | nobody: the leader was reaped   | done                        |
+#
+# "Settled" is `_settled`: the leader has exited and no live member is left, as an
+# observer that answered says. A group that cannot be observed is never settled, so
+# its leader stays unreaped and it stays registered; an interrupt's or failure's
+# stop then names it. A run that completes is not followed by a stop: the row's
+# `error` is what records such a group.
+# A group registered but never claimed (the worker failed between registration and
+# its `try`, or the stop took it first) is the interrupt's or failure's stop to finish.
+_LIVE_GROUPS: dict[int, _Held] = {}
 _LIVE_LOCK = threading.Lock()
+
+
+@dataclass
+class _Held:
+    """A registered client group: its unreaped leader, and whether its worker holds it."""
+
+    process: subprocess.Popen
+    claimed: bool = False
+
+
 # How an operator's interrupt arrives: a key press, a kill, a closed terminal.
 INTERRUPT_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _INTERRUPTED = False
@@ -361,8 +408,9 @@ def run_child(
 
     The child gets a session, and so a process group, of its own, which the runner
     stops whole when the client outlives its timeout or exits leaving members behind.
-    The outcome is returned rather than raised: a hung or failed client is a row result,
-    not a harness crash.
+    The outcome is returned rather than raised: a hung or failed client, or a group
+    the observer cannot answer for, is a row result, not a harness crash. Ownership of
+    the group is the registry's contract, beside `_LIVE_GROUPS`.
     """
     stdout_path = log_dir / f"{name}.stdout"
     stderr_path = log_dir / f"{name}.stderr"
@@ -392,28 +440,51 @@ def run_child(
                 except OSError as exc:
                     error = f"could not start: {exc}"
                 else:
-                    _LIVE_GROUPS.add(process.pid)
+                    _LIVE_GROUPS[process.pid] = _Held(process)
         if process is not None:
+            claimed = exited = False
             try:
-                process.communicate(stdin_text.encode(), timeout=timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                _stop_group(process)
+                claimed = _claim(process.pid)
+                if not claimed:
+                    error = "stopped by the run's stop before the client was watched"
+                else:
+                    # Not `communicate()`: it reaps the leader, and the group's id must
+                    # stay taken until the group is stopped (#1508). The leader's exit is
+                    # observed without reaping it, and `_reap_if_settled` reaps it last.
+                    writer = threading.Thread(target=_feed, args=(process.stdin, stdin_text.encode()),
+                                              daemon=True)
+                    writer.start()
+                    exited, outlived, error = _observe(process.pid, timeout)
             except BaseException:
-                _stop_group(process)
+                if claimed:
+                    _stop_group(process)
                 raise
             else:
-                # What the client left in its group goes with it.
-                if _group_alive(process.pid):
-                    outlived = True
+                # Not in the `try`: an interrupt during this stop must not start a
+                # second one; the group goes to `stop_live_children` instead.
+                if claimed and (error is not None or not exited or outlived):
+                    # A client that cannot be watched is stopped too: the stop counts
+                    # a group it cannot observe as live, and escalates.
+                    timed_out = error is None and not exited
                     _stop_group(process)
             finally:
-                # A group an interrupt caught mid-stop still has members; it stays
-                # registered for `stop_live_children` to finish.
-                if process.poll() is not None and not _group_alive(process.pid):
-                    with _LIVE_LOCK:
-                        _LIVE_GROUPS.discard(process.pid)
+                # Release first, so no later step can leave a group nobody reaps. A
+                # group an interrupt caught mid-stop, or one that cannot be observed,
+                # still has (or may have) members: it stays registered, its leader
+                # unreaped, for `stop_live_children` to finish.
+                with _LIVE_LOCK:
+                    held = _LIVE_GROUPS.get(process.pid)
+                    if held is not None and held.process is process:
+                        held.claimed = False
+                    if claimed:
+                        _reap_if_settled(process.pid)
             returncode = process.returncode
+            if returncode is None and error is None:
+                # Its group could not be shown settled, after an exit or a timeout's
+                # stop, so its leader is held unreaped for an interrupt's or failure's
+                # stop and has no exit status. The row names the group.
+                timed = f"timed out after {timeout}s, and " if timed_out else ""
+                error = f"{timed}the client's process group {process.pid} could not be shown stopped"
     stderr_lines = [line for line in _read_text(stderr_path).splitlines() if line.strip()]
     return {
         "name": name,
@@ -433,31 +504,72 @@ def run_child(
     }
 
 
-def _stop_group(process: subprocess.Popen, grace: float = 10) -> None:
+def _claim(group: int) -> bool:
+    """Claim a registered group for its worker; False when the run's stop already took it."""
+    with _LIVE_LOCK:
+        held = _LIVE_GROUPS.get(group)
+        if held is None or _STOPPING:
+            return False
+        held.claimed = True
+        return True
+
+
+def _observe(pid: int, timeout: float) -> tuple[bool, bool, str | None]:
+    """Wait for the leader's exit, unreaped; then ask whether it left a live member.
+
+    Returns (exited, outlived, error). An observer that cannot answer is the row's
+    `error`, not an exception: `GroupObserverUnavailable`, or a raw `OSError` from
+    `os.waitid`, `select.kqueue` or a listing, which the runner does not translate
+    everywhere (#1520).
+    """
+    try:
+        exited = exited_unreaped(pid, timeout)
+        outlived = exited and group_has_live_member(pid)
+    except (GroupObserverUnavailable, OSError) as exc:
+        return False, False, f"cannot observe the client's process group {pid}: {exc}"
+    return exited, outlived, None
+
+
+def _feed(stream: Any, data: bytes) -> None:
+    # A client that exits, or is stopped, without reading all of its input closes
+    # the pipe under the write; `communicate()` ignored that too.
+    with contextlib.suppress(BrokenPipeError):
+        stream.write(data)
+    with contextlib.suppress(BrokenPipeError):
+        stream.close()
+
+
+def _stop_group(process: subprocess.Popen, grace: float = 10) -> GroupStop:
     """Stop a client's whole process group: SIGTERM, a grace, then SIGKILL.
 
-    The group is stopped when no member is left, not when its leader exits: a
-    descendant that ignores SIGTERM outlives a leader that does not.
+    `subprocess_runner.stop_group`, while `run_child` still holds the leader
+    unreaped. The group is stopped when no live member is left, not when its leader
+    exits: a descendant that ignores SIGTERM outlives a leader that does not.
     """
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(process.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            break
-        if _group_ended(process, grace):
-            break
+    return stop_group(process.pid, grace=grace)
 
 
-def _group_ended(process: subprocess.Popen, grace: float) -> bool:
-    """Wait up to `grace` for the group to empty, reaping its leader on the way."""
-    deadline = time.monotonic() + grace
-    while True:
-        process.poll()  # an unreaped leader would still count as a member
-        if not _group_alive(process.pid):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.05)
+def _settled(group: int) -> bool:
+    """Whether the group's leader has exited and no live member is left.
+
+    A group that cannot be observed is not settled: it stays registered, its leader
+    unreaped, rather than be reaped on a guess.
+    """
+    try:
+        return exited_unreaped(group, 0) and not group_has_live_member(group)
+    except (GroupObserverUnavailable, OSError):
+        return False
+
+
+def _reap_if_settled(group: int) -> None:
+    """Under `_LIVE_LOCK`: reap a registered leader, once its group is settled.
+
+    It leaves the registry first, so nothing signals its id after the reap frees it.
+    """
+    held = _LIVE_GROUPS.get(group)
+    if held is not None and _settled(group):
+        del _LIVE_GROUPS[group]
+        held.process.wait()
 
 
 def stop_live_children(grace: float = 5) -> list[int]:
@@ -465,41 +577,42 @@ def stop_live_children(grace: float = 5) -> list[int]:
 
     Called when the run is interrupted or fails. A client launched from a worker
     thread is not reached by the main thread's exception, so the registry is how
-    the main thread finds it; once this has begun, no worker starts another.
+    the main thread finds it; once this has begun, no worker starts or claims
+    another. Each signal is sent under the lock, to a group still registered, so its
+    leader is unreaped and its id cannot have been reused. A group whose worker holds
+    its claim is that worker's to reap; this reaps every unclaimed group, once it is
+    settled (the ownership table beside `_LIVE_GROUPS`).
     """
     global _STOPPING
     with _LIVE_LOCK:
         _STOPPING = True
-        groups = sorted(_LIVE_GROUPS)
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        alive = []
-        for group in groups:
-            try:
-                os.killpg(group, sig)
-                alive.append(group)
-            except (ProcessLookupError, PermissionError):
-                continue
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        with _LIVE_LOCK:
+            for group in sorted(_LIVE_GROUPS):
+                # One group's unexpected signal error must not leave the rest
+                # unsignalled; that group stays registered and, unsettled, is named.
+                with contextlib.suppress(OSError):
+                    signal_group(group, signum)
         deadline = time.monotonic() + grace
-        while alive and time.monotonic() < deadline:
-            alive = [group for group in alive if _group_alive(group)]
+        while True:
+            with _LIVE_LOCK:
+                for group, held in sorted(_LIVE_GROUPS.items()):
+                    if not held.claimed:
+                        _reap_if_settled(group)
+                if not _LIVE_GROUPS:
+                    return []
+            if time.monotonic() >= deadline:
+                break
             time.sleep(0.1)
-        groups = alive
-    # What outlived SIGKILL as well, for the caller to name rather than to claim stopped.
-    return [group for group in groups if _group_alive(group)]
-
-
-def _group_alive(group: int) -> bool:
-    """Whether a process group has a member left.
-
-    A zombie member counts while it lasts. macOS refuses the probe once a group holds
-    only zombies, and so reports it gone; on Linux a zombie counts until it is reaped,
-    which this assumes an init does for orphans.
-    """
-    try:
-        os.killpg(group, 0)
-    except (ProcessLookupError, PermissionError):
-        return False
-    return True
+    # What outlived SIGKILL as well, for the caller to name rather than to claim
+    # stopped. An unclaimed group that settled after the last poll is reaped here, not
+    # left registered; a group its worker still holds but that has settled is not
+    # named: its worker reaps it.
+    with _LIVE_LOCK:
+        for group, held in sorted(_LIVE_GROUPS.items()):
+            if not held.claimed:
+                _reap_if_settled(group)
+        return [group for group in sorted(_LIVE_GROUPS) if not _settled(group)]
 
 
 def _interrupt(signum: int, _frame: Any) -> None:
@@ -575,14 +688,15 @@ def resolve_revision(kit_root: Path, revision: str) -> str:
 
 
 def verify_harness(kit_root: Path, revision: str) -> dict[str, str]:
-    """Refuse unless this file and the helper it imports are the revision's own bytes.
+    """Refuse unless this file and the helpers it imports are the revision's own bytes.
 
     A record says which kit revision produced it; a runner edited after that commit
     would stamp a revision it is not. The fixture's engines need no such check: they
     are extracted from the revision itself.
     """
     digests: dict[str, str] = {}
-    for path in (SCRIPT_PATH, SCRIPT_PATH.parent / "lib" / "kitconfig.py"):
+    lib = SCRIPT_PATH.parent / "lib"
+    for path in (SCRIPT_PATH, lib / "kitconfig.py", lib / "subprocess_runner.py"):
         rel = path.relative_to(kit_root).as_posix()
         committed = subprocess.run(
             ["git", "show", f"{revision}:{rel}"], cwd=kit_root, capture_output=True

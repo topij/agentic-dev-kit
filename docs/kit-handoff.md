@@ -353,10 +353,12 @@ the GitHub CLI controls in #1477 and launcher checks in #1478. Ordinary host lan
 
 ▶ Next: the rest of step 3d's process-group half. #1516 added the shared group stop to
 `lib/subprocess_runner.py` and moved `review_eval.py` onto it, and #1508's second pull
-request moved `launch_lane.py`. #1508 holds
+request moved `launch_lane.py`. PR #1528 moved `runtime_smoke.py` onto it with an
+explicit claim per registered group (#1517), and took the runner's carried LOWs except
+the unprobed `/proc` zombie-leader note, which `group_has_live_member`'s docstring
+records. `hidepid` and unreadable `/proc` entries are #1520's. #1508 holds
 `reconcile_sessions.sh` and the test that pins `review_eval.py`'s SIGKILL (#1508's
-comment of 2026-11-26); `runtime_smoke.py` moves in #1517, redesigned, with the
-round-2 findings and the runner's carried LOWs. The watcher (`_gh`),
+comment of 2026-11-26). The watcher (`_gh`),
 `session_cleanup.py`'s `git()`, `sweep_scratch.py`'s Git calls,
 `archive_plan_sessions.py`'s recovery-hint reads, `review_eval.py`'s Git calls and
 `_run_engine`, `kit_doctor.py`'s `_git_run`, and `lib/triage/`'s `git_output`, sweep

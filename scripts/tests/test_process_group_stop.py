@@ -28,9 +28,9 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 import subprocess_runner as sr  # noqa: E402
 
-# The engines moved onto the shared stop. #1517 adds `runtime_smoke.py`, and a later
-# #1508 pull request adds `reconcile_sessions.sh`'s embedded Python, to this list.
-MOVED_SITES = ("review_eval.py", "launch_lane.py")
+# The engines moved onto the shared stop. A later #1508 pull request adds
+# `reconcile_sessions.sh`'s embedded Python to this list.
+MOVED_SITES = ("review_eval.py", "launch_lane.py", "runtime_smoke.py")
 
 
 def _listed(pid: int) -> bool:
@@ -221,6 +221,32 @@ def test_linux_without_proc_is_unavailable_not_a_probe(monkeypatch, tmp_path) ->
     assert sent == []
 
 
+@pytest.mark.parametrize("pgid", [0, 1, -1])
+@pytest.mark.parametrize("call", ["signal_group", "group_has_live_member", "stop_group", "wait_group_empty"])
+def test_no_group_function_names_the_callers_own_group_or_inits(monkeypatch, call, pgid) -> None:
+    """`killpg(0, ...)` signals the caller's own group (#1517); each refuses before any signal."""
+    sent = _killpg_answering(monkeypatch, None)
+    calls = {
+        "signal_group": lambda: sr.signal_group(pgid, signal.SIGTERM),
+        "group_has_live_member": lambda: sr.group_has_live_member(pgid),
+        "stop_group": lambda: sr.stop_group(pgid, grace=0.1),
+        "wait_group_empty": lambda: sr.wait_group_empty(pgid, 0.1),
+    }
+    with pytest.raises(ValueError, match="not a child's process group"):
+        calls[call]()
+    assert sent == []
+
+
+@pytest.mark.parametrize("pgid", [0, 1, -1])
+def test_the_proc_reader_refuses_the_callers_own_group_or_inits(tmp_path, monkeypatch, pgid) -> None:
+    """Where `/proc` answers (Linux), the member reader never reaches `signal_group`'s
+    guard, so its own guard is what refuses; a stubbed `/proc` runs that path on any host."""
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) S 1 700 700 0"})
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    with pytest.raises(ValueError, match="not a child's process group"):
+        sr.group_has_live_member(pgid)
+
+
 # ------------------------------------------------------------ member readers
 
 
@@ -244,6 +270,25 @@ def test_the_proc_reader_counts_live_members_of_the_group_only(tmp_path) -> None
     assert list(sr._proc_live_members(proc, 700)) == [701]
     assert list(sr._proc_live_members(proc, 703)) == [703]
     assert list(sr._proc_live_members(proc, 999)) == []
+
+
+def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, monkeypatch) -> None:
+    """An `iterdir` that fails (EMFILE, say) did not answer; it says so as the observer's
+    own error, which a caller handling only that type catches (#1517)."""
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) S 1 700 700 0"})
+    real_iterdir = Path.iterdir
+
+    def failing(self):
+        if self == proc:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", failing)
+    with pytest.raises(sr.GroupObserverUnavailable, match="Too many open files"):
+        list(sr._proc_live_members(proc, 700))
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    with pytest.raises(sr.GroupObserverUnavailable):
+        sr.group_has_live_member(700)
 
 
 def _ps_listing(monkeypatch, stdout: str, returncode: int = 0) -> None:
