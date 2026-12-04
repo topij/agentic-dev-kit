@@ -1050,9 +1050,9 @@ def test_a_stop_from_another_thread_while_the_worker_waits_does_not_take_its_lea
 @pytest.mark.parametrize("failure", ["unavailable", "oserror"])
 def test_an_observer_that_cannot_answer_is_a_row_error_and_the_group_stays_registered(
         tmp_path, monkeypatch, registry, failure):
-    """#1517's MED: an unanswerable observer used to end the whole run with no record.
-    Now it is the row's error; the client is stopped as if it had a member left, and its
-    group stays registered, unclaimed, for the run's stop, which then reaps it."""
+    """An observer that cannot answer is the row's error, not an exception that ends the
+    run (#1517): the client is stopped as if it had a member left, and its group stays
+    registered, unclaimed, for the run's stop, which then reaps it."""
     _quick_stops(monkeypatch)
 
     def unanswerable(pgid):
@@ -1179,13 +1179,42 @@ def test_a_client_whose_group_cannot_be_shown_settled_has_a_row_error(tmp_path, 
     monkeypatch.setattr(rs, "_settled", lambda _group: False)
     invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=30, log_dir=tmp_path, name="unsettled")
-    assert invocation["error"] == "the client's process group could not be shown stopped"
+    assert invocation["error"] == f"the client's process group {held_pid(registry)} could not be shown stopped"
     assert invocation["returncode"] is None and not invocation["timed_out"]
     (_pgid, held), = registry.items()
     assert held.process.returncode is None and not held.claimed
     monkeypatch.setattr(rs, "_settled", settled)
     assert rs.stop_live_children(grace=1) == []
     assert not registry and held.process.returncode == 0
+
+
+def held_pid(registry) -> int:
+    (pgid, _held), = registry.items()
+    return pgid
+
+
+def test_a_timed_out_client_whose_group_cannot_be_shown_stopped_names_it(tmp_path, monkeypatch, registry):
+    """A timeout's stop that cannot be confirmed is recorded too, not left as a bare
+    "timed out" (#1528, round 2)."""
+    _quick_stops(monkeypatch)
+    runner = sys.modules["subprocess_runner"]
+    real = runner.group_has_live_member
+
+    def unanswerable(pgid):
+        raise rs.GroupObserverUnavailable(f"cannot list process group {pgid}")
+
+    monkeypatch.setattr(rs, "group_has_live_member", unanswerable)
+    monkeypatch.setattr(runner, "group_has_live_member", unanswerable)
+    invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=1, log_dir=tmp_path, name="timed")
+    pgid = held_pid(registry)
+    assert invocation["timed_out"] and invocation["returncode"] is None
+    assert invocation["error"] == f"timed out after 1s, and the client's process group {pgid} could not be shown stopped"
+    assert rs.invocation_ok(invocation) == invocation["error"]
+    monkeypatch.setattr(rs, "group_has_live_member", real)
+    monkeypatch.setattr(runner, "group_has_live_member", real)
+    assert rs.stop_live_children(grace=1) == []
+    assert not registry
 
 
 def test_one_groups_signal_error_does_not_leave_the_others_unsignalled(monkeypatch, registry):

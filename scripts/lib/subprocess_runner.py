@@ -179,10 +179,9 @@ def run_stdout(argv: list[str], *, cwd: Path | None, timeout: int, stdin_text: s
 # Every function that names a group refuses a ``pgid`` below 2 with ``ValueError``:
 # ``os.killpg(0, ...)`` signals the caller's own group, and group 1 is init's.
 #
-# An observer that cannot answer (``GroupObserverUnavailable``, or a raw ``OSError``
-# from an ``os.killpg`` probe or the ``/proc`` check; a failing ``/proc`` listing
-# arrives as ``GroupObserverUnavailable``) never ends a stop early: ``stop_group`` and ``wait_group_empty``
-# count the group as still having a live member, so a wait runs out its timeout and
+# An observer that cannot answer (``GroupObserverUnavailable``, which a failing
+# ``/proc`` listing or ``ps`` raises, or a raw ``OSError`` from an ``os.killpg``
+# probe) never ends a stop early: ``stop_group`` and ``wait_group_empty`` count the group as still having a live member, so a wait runs out its timeout and
 # the stop escalates and reports ``stopped=False`` rather than raise from a caller's
 # cleanup path or claim the group empty.
 
@@ -239,8 +238,10 @@ def group_has_live_member(pgid: int) -> bool:
     from ``/proc``. Elsewhere a probe answers first: macOS signals a group with any
     live member and refuses one of zombies alone (``signal_group``); only that
     refusal, which a live member of another owner gives too, is settled by listing
-    the group with ``ps``. Raises ``GroupObserverUnavailable`` when neither can be
-    read, rather than report a group empty that may not be.
+    the group with ``ps``. Raises ``GroupObserverUnavailable`` when the ``/proc``
+    listing fails, or when neither can be read, rather than report a group empty
+    that may not be. A probe that fails other than ``ESRCH`` or ``EPERM`` raises its
+    raw ``OSError``.
 
     A ``/proc`` mounted with ``hidepid`` hides other owners' processes, so there a
     member of another owner is not seen. A ``/proc/<pid>/stat`` that cannot be read is
@@ -321,13 +322,12 @@ def _live_or_unknown(pgid: int) -> bool:
     """``group_has_live_member``, with a group that cannot be listed counted as live."""
     try:
         return group_has_live_member(pgid)
-    # Every OSError that reaches here is a listing that did not answer, and none of
-    # them is evidence the group is empty, so each counts as live. ``/proc``'s
-    # ``iterdir`` failing arrives as ``GroupObserverUnavailable``; the raw one left is
-    # - an ``os.killpg`` probe failing other than ESRCH or EPERM, which
-    #   ``signal_group`` answers itself; ESRCH, the one empty answer, never gets here.
-    # A ``/proc/<pid>/stat`` read that fails is skipped inside the listing, not
-    # raised (#1520).
+    # Neither answer is evidence the group is empty, so each counts as live.
+    # ``GroupObserverUnavailable`` is a ``/proc`` listing or ``ps`` that did not
+    # answer. The one raw ``OSError`` left is an ``os.killpg`` probe failing other
+    # than ESRCH or EPERM, which ``signal_group`` answers itself; ESRCH, the one empty
+    # answer, never gets here. A ``/proc/<pid>/stat`` read that fails is skipped
+    # inside the listing, not raised (#1520).
     except (GroupObserverUnavailable, OSError):
         return True
 

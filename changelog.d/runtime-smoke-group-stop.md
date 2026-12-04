@@ -13,12 +13,14 @@ CHANGED (gate semantics and engine surface, #1517). Refresh `lib/subprocess_runn
   only `OSError` there must also catch `GroupObserverUnavailable`.
 - `runtime_smoke.py` imports `lib/subprocess_runner.py`, and its harness check
   refuses a run unless that file is also the revision's own bytes.
-- In `runtime_smoke.py`, a client whose process group cannot be observed (`/bin/ps`
-  failing on macOS, a raw `OSError` from the exit watch) no longer ends the whole run
-  with no record. Its row fails with an `error` starting `cannot observe the client's
-  process group`, the client's group is stopped as if it still had a live member,
-  and the group stays registered, so an interrupt's or failure's stop reaches it
-  again. A run that completes normally runs no such stop; the row's `error` records
-  the group.
+- `runtime_smoke.py` now watches a client's exit without reaping it and asks
+  whether its group has a live member, through `/proc`, or `/bin/ps` on macOS. When
+  either cannot answer, the client's row fails with an `error` starting `cannot
+  observe the client's process group <pgid>`, the run goes on, and the client's
+  group is stopped as if it still had a live member. A group that cannot then be
+  shown stopped stays registered, so an interrupt's or failure's stop reaches it
+  again; a run that completes normally runs no such stop, and the row's `error`
+  names the group (`the client's process group <pgid> could not be shown stopped`,
+  after `timed out after <n>s, and ` for a client that timed out).
 - `test_process_group_stop.py`'s guard now refuses an `os.killpg` call in
   `runtime_smoke.py`.

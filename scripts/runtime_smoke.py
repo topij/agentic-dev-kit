@@ -479,10 +479,12 @@ def run_child(
                     if claimed:
                         _reap_if_settled(process.pid)
             returncode = process.returncode
-            if returncode is None and error is None and not timed_out:
-                # Exited and watched, but its group could not then be shown settled, so
-                # its leader is held unreaped for the run's stop and has no exit status.
-                error = "the client's process group could not be shown stopped"
+            if returncode is None and error is None:
+                # Its group could not be shown settled, after an exit or a timeout's
+                # stop, so its leader is held unreaped for an interrupt's or failure's
+                # stop and has no exit status. The row names the group.
+                timed = f"timed out after {timeout}s, and " if timed_out else ""
+                error = f"{timed}the client's process group {process.pid} could not be shown stopped"
     stderr_lines = [line for line in _read_text(stderr_path).splitlines() if line.strip()]
     return {
         "name": name,
@@ -524,7 +526,7 @@ def _observe(pid: int, timeout: float) -> tuple[bool, bool, str | None]:
         exited = exited_unreaped(pid, timeout)
         outlived = exited and group_has_live_member(pid)
     except (GroupObserverUnavailable, OSError) as exc:
-        return False, False, f"cannot observe the client's process group: {exc}"
+        return False, False, f"cannot observe the client's process group {pid}: {exc}"
     return exited, outlived, None
 
 
