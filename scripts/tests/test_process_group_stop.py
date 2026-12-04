@@ -237,6 +237,16 @@ def test_no_group_function_names_the_callers_own_group_or_inits(monkeypatch, cal
     assert sent == []
 
 
+@pytest.mark.parametrize("pgid", [0, 1, -1])
+def test_the_proc_reader_refuses_the_callers_own_group_or_inits(tmp_path, monkeypatch, pgid) -> None:
+    """Where `/proc` answers (Linux), the member reader never reaches `signal_group`'s
+    guard, so its own guard is what refuses; a stubbed `/proc` runs that path on any host."""
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) S 1 700 700 0"})
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    with pytest.raises(ValueError, match="not a child's process group"):
+        sr.group_has_live_member(pgid)
+
+
 # ------------------------------------------------------------ member readers
 
 

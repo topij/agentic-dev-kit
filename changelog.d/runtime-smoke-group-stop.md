@@ -17,6 +17,8 @@ CHANGED (gate semantics and engine surface, #1517). Refresh `lib/subprocess_runn
   failing on macOS, a raw `OSError` from the exit watch) no longer ends the whole run
   with no record. Its row fails with an `error` starting `cannot observe the client's
   process group`, the client's group is stopped as if it still had a live member,
-  and the group stays registered for the run's stop.
+  and the group stays registered, so an interrupt's or failure's stop reaches it
+  again. A run that completes normally runs no such stop; the row's `error` records
+  the group.
 - `test_process_group_stop.py`'s guard now refuses an `os.killpg` call in
   `runtime_smoke.py`.

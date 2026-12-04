@@ -180,7 +180,8 @@ def run_stdout(argv: list[str], *, cwd: Path | None, timeout: int, stdin_text: s
 # ``os.killpg(0, ...)`` signals the caller's own group, and group 1 is init's.
 #
 # An observer that cannot answer (``GroupObserverUnavailable``, or a raw ``OSError``
-# from its listing) never ends a stop early: ``stop_group`` and ``wait_group_empty``
+# from an ``os.killpg`` probe or the ``/proc`` check; a failing ``/proc`` listing
+# arrives as ``GroupObserverUnavailable``) never ends a stop early: ``stop_group`` and ``wait_group_empty``
 # count the group as still having a live member, so a wait runs out its timeout and
 # the stop escalates and reports ``stopped=False`` rather than raise from a caller's
 # cleanup path or claim the group empty.

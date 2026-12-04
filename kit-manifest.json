@@ -483,7 +483,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "0b7ae5fa24b122bd296cb6c3a677c63cf96ecce1be3ad5b0f6be13796f2a58be"
+      "sha256": "3f054f6154310c487a39345f136b02e510d8e0ece454ec4ad4ccd40e85a7fa04"
     },
     "scripts/lib/systemize/__init__.py": {
       "role": "engine",
@@ -732,7 +732,7 @@
     },
     "scripts/runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "10307e3caeb919971f173866d9a9876f38cdd3c482ea9cb325970b4b5a4b7b43"
+      "sha256": "25b94cf5a5da635f920be24a89ff5e9b910bf048dcbc3a2c3d065f9244be1ec7"
     },
     "scripts/session_cleanup.py": {
       "role": "engine",
@@ -892,7 +892,7 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "5342976511724ae38b744b1969eefc52bab14d2fa30eff8d058ac3492b3cce9d"
+      "sha256": "de2a6c00d3b3c5b6e25dc68617fc9f623d35d051d6885e7af59fde7fc61ff95f"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
@@ -916,7 +916,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "0fb6f268bd2fd4682812eedadf46a0c53464d1ec9424a23d92db3424c6843834"
+      "sha256": "fab678e3e9a30a880b88d41f680a5f78b00bd19638b9b33307f3973ec79bf4bb"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",

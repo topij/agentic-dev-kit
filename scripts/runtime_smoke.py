@@ -215,9 +215,11 @@ PREFLIGHT_TIMEOUT = 60
 #
 # "Settled" is `_settled`: the leader has exited and no live member is left, as an
 # observer that answered says. A group that cannot be observed is never settled, so
-# its leader stays unreaped and it stays registered; the run's stop then names it.
+# its leader stays unreaped and it stays registered; an interrupt's or failure's
+# stop then names it. A run that completes is not followed by a stop: the row's
+# `error` is what records such a group.
 # A group registered but never claimed (the worker failed between registration and
-# its `try`, or the stop took it first) is the run's stop to finish.
+# its `try`, or the stop took it first) is the interrupt's or failure's stop to finish.
 _LIVE_GROUPS: dict[int, _Held] = {}
 _LIVE_LOCK = threading.Lock()
 
@@ -585,7 +587,10 @@ def stop_live_children(grace: float = 5) -> list[int]:
     for signum in (signal.SIGTERM, signal.SIGKILL):
         with _LIVE_LOCK:
             for group in sorted(_LIVE_GROUPS):
-                signal_group(group, signum)
+                # One group's unexpected signal error must not leave the rest
+                # unsignalled; that group stays registered and, unsettled, is named.
+                with contextlib.suppress(OSError):
+                    signal_group(group, signum)
         deadline = time.monotonic() + grace
         while True:
             with _LIVE_LOCK:

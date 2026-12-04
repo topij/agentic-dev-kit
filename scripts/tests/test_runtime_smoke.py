@@ -1060,15 +1060,23 @@ def test_an_observer_that_cannot_answer_is_a_row_error_and_the_group_stays_regis
             raise rs.GroupObserverUnavailable(f"cannot list process group {pgid}: /bin/ps exited 1")
         raise OSError(errno.EMFILE, "Too many open files")
 
+    runner = sys.modules["subprocess_runner"]
+    real = runner.group_has_live_member
+    # Both names: the worker's own question, and the one `stop_group` asks inside the runner.
     monkeypatch.setattr(rs, "group_has_live_member", unanswerable)
+    monkeypatch.setattr(runner, "group_has_live_member", unanswerable)
+    unreaped = _signals_recording_leader_state(monkeypatch)
     invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=30, log_dir=tmp_path, name="unobserved")
     assert invocation["error"].startswith("cannot observe the client's process group")
+    # The worker stopped the group itself, before any run's stop, its leader held.
+    assert unreaped and all(unreaped)
     assert rs.invocation_ok(invocation) == invocation["error"]
     assert not invocation["timed_out"]
     (_pgid, held), = registry.items()
     assert not held.claimed and held.process.returncode is None
-    monkeypatch.setattr(rs, "group_has_live_member", sys.modules["subprocess_runner"].group_has_live_member)
+    monkeypatch.setattr(rs, "group_has_live_member", real)
+    monkeypatch.setattr(runner, "group_has_live_member", real)
     assert rs.stop_live_children(grace=1) == []
     assert not registry and held.process.returncode == 0
 
@@ -1081,9 +1089,14 @@ def test_an_exit_the_observer_cannot_wait_on_is_a_row_error(tmp_path, monkeypatc
         raise OSError(errno.ENOMEM, "Cannot allocate memory")
 
     monkeypatch.setattr(rs, "exited_unreaped", cannot_watch)
+    sent = []
+    monkeypatch.setattr(os, "killpg", lambda group, signum, killpg=os.killpg: sent.append(signum) or killpg(group, signum))
     invocation = rs.run_child(["bash", "-c", "sleep 30"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=30, log_dir=tmp_path, name="unwatched")
     assert "Cannot allocate memory" in invocation["error"]
+    assert sent and sent[0] == signal.SIGTERM  # the worker's own stop, not the run's
+    (_pgid, held), = registry.items()
+    assert _gone(held.process.pid)
     assert len(registry) == 1
     monkeypatch.setattr(rs, "exited_unreaped", sys.modules["subprocess_runner"].exited_unreaped)
     assert rs.stop_live_children(grace=1) == []  # the client was stopped; its group reaped here
@@ -1156,6 +1169,42 @@ def test_no_worker_claims_a_group_once_the_stop_has_begun(tmp_path, monkeypatch,
     assert invocation["returncode"] is None and not registry[pids[0]].claimed
     assert rs.stop_live_children(grace=1) == []
     assert not registry
+
+
+def test_a_client_whose_group_cannot_be_shown_settled_has_a_row_error(tmp_path, monkeypatch, registry):
+    """Exited and watched, with no member left, but the settle check before the reap
+    cannot confirm it: the leader is held unreaped for the run's stop, and the row says
+    why it has no exit status."""
+    settled = rs._settled
+    monkeypatch.setattr(rs, "_settled", lambda _group: False)
+    invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=30, log_dir=tmp_path, name="unsettled")
+    assert invocation["error"] == "the client's process group could not be shown stopped"
+    assert invocation["returncode"] is None and not invocation["timed_out"]
+    (_pgid, held), = registry.items()
+    assert held.process.returncode is None and not held.claimed
+    monkeypatch.setattr(rs, "_settled", settled)
+    assert rs.stop_live_children(grace=1) == []
+    assert not registry and held.process.returncode == 0
+
+
+def test_one_groups_signal_error_does_not_leave_the_others_unsignalled(monkeypatch, registry):
+    """An unexpected `OSError` from one group's signal must not end the run's stop before
+    the rest are signalled; that group stays registered and is named."""
+    registry[424241] = rs._Held(types.SimpleNamespace(wait=lambda: 0))
+    registry[424242] = rs._Held(types.SimpleNamespace(wait=lambda: 0))
+    sent = []
+
+    def signal(group, signum):
+        sent.append((group, signum))
+        if group == 424241:
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return "signalled"
+
+    monkeypatch.setattr(rs, "signal_group", signal)
+    monkeypatch.setattr(rs, "_settled", lambda group: group == 424242)
+    assert rs.stop_live_children(grace=0.2) == [424241]
+    assert (424242, rs.signal.SIGTERM) in sent and (424241, rs.signal.SIGKILL) in sent
 
 
 def test_a_group_that_cannot_be_observed_is_stopped_and_named_not_reaped(monkeypatch, registry):
