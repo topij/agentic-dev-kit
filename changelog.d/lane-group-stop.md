@@ -38,4 +38,5 @@ exit, then asks whether a live member is left. These refusals change:
 On Linux with `/proc` mounted `hidepid`, a group member owned by another user is
 not seen, so a clean exit can pass with that member running. The launcher used to
 catch it through its signal-0 probe after reaping the child; with the child held,
-that probe succeeds on the child itself and cannot. #1520 tracks it.
+that probe succeeds on the child itself and cannot. `proc-observer-unknown.md`
+replaces this: on such a host the launch now fails closed instead (#1520).

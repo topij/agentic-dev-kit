@@ -524,8 +524,10 @@ class _ForkedChild:
     def exited(self, timeout: float) -> bool:
         """Whether the child exits within ``timeout``; it stays unreaped either way.
 
-        An observer that cannot answer, whether it says so or fails with a raw
-        ``OSError``, raises ``LaunchError``, so the launch fails closed on it.
+        An observer that cannot answer raises ``LaunchError``, so the launch fails
+        closed on it. ``exited_unreaped`` says so with ``GroupObserverUnavailable``,
+        its own ``OSError`` included (#1520); ``OSError`` is caught as well so a
+        runner that let one through would still fail closed.
         """
         try:
             return exited_unreaped(self.pid, timeout)
