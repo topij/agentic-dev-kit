@@ -311,8 +311,11 @@ def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, mo
     b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=1\n",
     b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=ptraceable\n",
     b"22 26 0:21 / /proc rw,relatime,hidepid=2 shared:12 - proc proc rw\n",
-    # A later mount on /proc is the one a path under it reaches.
+    # Of several mounts on /proc, the line order does not say which one a path
+    # reaches: a mount moved over another keeps its earlier place. So a hidepid line
+    # is refused wherever it is listed.
     PROC_MOUNT + b"40 26 0:30 / /proc rw,relatime - proc proc rw,hidepid=2\n",
+    b"40 26 0:30 / /proc rw,relatime - proc proc rw,hidepid=2\n" + PROC_MOUNT,
 ])
 def test_a_proc_mounted_hidepid_is_unavailable_not_empty(tmp_path, monkeypatch, line) -> None:
     proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=line)

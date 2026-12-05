@@ -356,35 +356,37 @@ _HIDEPID_OFF = (b"0", b"off")
 
 
 def _require_unhidden(proc: Path, pgid: int) -> None:
-    """Refuse a ``proc`` that may hide processes: one mounted ``hidepid``, or one whose
-    mount ``self/mountinfo`` does not show.
+    """Refuse a ``proc`` that may hide processes: one where any mount on ``/proc`` is
+    ``hidepid``, or whose ``self/mountinfo`` shows no mount on ``/proc``.
 
     The option may sit in the mount's options or, after the ``-`` separator, the
-    superblock's. Of several mounts on ``/proc``, the last line is the one on top.
-    The line looked for is ``/proc``'s, the one directory this reader is given outside
-    the tests, which stand another directory in for it; ``mountinfo`` writes mount
-    points relative to the reader's root, so a chroot reads ``/proc`` too.
+    superblock's. Every ``/proc`` line is checked, not one chosen as the mount on top:
+    ``mountinfo``'s order does not say which mount a path reaches, since a mount moved
+    over another keeps its earlier place in the listing. A ``hidepid`` mount covered by
+    an unhidden one therefore refuses too, which fails closed on a host that hides
+    nothing from the reader.
+    The lines looked for are ``/proc``'s, the one directory this reader is given
+    outside the tests, which stand another directory in for it; ``mountinfo`` writes
+    mount points relative to the reader's root, so a chroot reads ``/proc`` too.
     """
     try:
         lines = (proc / "self" / "mountinfo").read_bytes().splitlines()
     except OSError as exc:
         raise GroupObserverUnavailable(
             f"cannot list process group {pgid}: cannot read {proc}'s mount: {exc}") from exc
-    mount = None
-    for line in lines:
-        fields = line.split()
-        if len(fields) > 4 and fields[4] == b"/proc":
-            mount = fields
-    if mount is None:
+    mounts = [fields for fields in (line.split() for line in lines)
+              if len(fields) > 4 and fields[4] == b"/proc"]
+    if not mounts:
         raise GroupObserverUnavailable(
             f"cannot list process group {pgid}: no mount for /proc in {proc}/self/mountinfo")
-    for field in mount:
-        for option in field.split(b","):
-            name, _, value = option.partition(b"=")
-            if name == b"hidepid" and value not in _HIDEPID_OFF:
-                raise GroupObserverUnavailable(
-                    f"cannot list process group {pgid}: {proc} is mounted hidepid={value.decode(errors='replace')},"
-                    " which can hide a member")
+    for mount in mounts:
+        for field in mount:
+            for option in field.split(b","):
+                name, _, value = option.partition(b"=")
+                if name == b"hidepid" and value not in _HIDEPID_OFF:
+                    raise GroupObserverUnavailable(
+                        f"cannot list process group {pgid}: {proc} is mounted"
+                        f" hidepid={value.decode(errors='replace')}, which can hide a member")
 
 
 def _ps_has_live_member(pgid: int) -> bool:

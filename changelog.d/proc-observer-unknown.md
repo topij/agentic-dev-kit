@@ -4,9 +4,10 @@
 `GroupObserverUnavailable`, instead of answering "no live member", in these cases on
 Linux:
 
-- `/proc` is mounted `hidepid` with any value other than `0`/`off`, or
-  `/proc/self/mountinfo` cannot be read or has no line for `/proc`. A `gid=` exemption
-  and a root caller are not considered: such a host fails closed as well.
+- Any mount on `/proc` that `/proc/self/mountinfo` lists is `hidepid` with a value
+  other than `0`/`off`, or `mountinfo` cannot be read or has no line for `/proc`. A
+  `hidepid` mount that an unhidden one covers, a `gid=` exemption and a root caller
+  are not considered: such a host fails closed as well.
 - A `/proc/<pid>/stat` read fails with anything other than `ENOENT`/`ESRCH`, or reads
   too short to parse, and no live member was found.
 - `/proc` gains a new pid in every one of `PROC_LISTINGS` successive listings. An

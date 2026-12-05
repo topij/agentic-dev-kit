@@ -484,7 +484,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "812a867e422cfac4f4324ff8629ee8ab4ee78eda53a2a2b53111b6ddb3358192"
+      "sha256": "1e153603ef980e6da2e6dd9609495455f42a5332b1e7fa151ef54a45322a0383"
     },
     "scripts/lib/systemize/__init__.py": {
       "role": "engine",
@@ -893,7 +893,7 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "0642a01f6316a9cae76c458d7b76a28fb041c859d8080916d1e9c37f29171e13"
+      "sha256": "9c14f795b1a735722f054aaeb92524b7617556e0c42cd61b1fe4e28a554e0625"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
