@@ -179,9 +179,9 @@ def run_stdout(argv: list[str], *, cwd: Path | None, timeout: int, stdin_text: s
 # Every function that names a group refuses a ``pgid`` below 2 with ``ValueError``:
 # ``os.killpg(0, ...)`` signals the caller's own group, and group 1 is init's.
 #
-# An observer that cannot answer (``GroupObserverUnavailable``, which a failing
-# ``/proc`` listing or ``ps`` raises, or a raw ``OSError`` from an ``os.killpg``
-# probe) never ends a stop early: ``stop_group`` and ``wait_group_empty`` count the group as still having a live member, so a wait runs out its timeout and
+# An observer that cannot answer (``GroupObserverUnavailable``, which a ``/proc``
+# or ``ps`` that cannot show the group empty raises, or a raw ``OSError`` from an
+# ``os.killpg`` probe) never ends a stop early: ``stop_group`` and ``wait_group_empty`` count the group as still having a live member, so a wait runs out its timeout and
 # the stop escalates and reports ``stopped=False`` rather than raise from a caller's
 # cleanup path or claim the group empty.
 
@@ -196,6 +196,9 @@ GROUP_POLL_SECONDS = 0.05
 # cannot choose it.
 PS = "/bin/ps"
 PS_TIMEOUT = 10
+# How many times the /proc reader lists /proc before it calls a group with no live
+# member unknown rather than empty (``_proc_has_live_member``).
+PROC_LISTINGS = 20
 
 GROUP_SIGNALLED = "signalled"
 GROUP_GONE = "gone"
@@ -238,14 +241,10 @@ def group_has_live_member(pgid: int) -> bool:
     from ``/proc``. Elsewhere a probe answers first: macOS signals a group with any
     live member and refuses one of zombies alone (``signal_group``); only that
     refusal, which a live member of another owner gives too, is settled by listing
-    the group with ``ps``. Raises ``GroupObserverUnavailable`` when the ``/proc``
-    listing fails, or when neither can be read, rather than report a group empty
-    that may not be. A probe that fails other than ``ESRCH`` or ``EPERM`` raises its
-    raw ``OSError``.
-
-    A ``/proc`` mounted with ``hidepid`` hides other owners' processes, so there a
-    member of another owner is not seen. A ``/proc/<pid>/stat`` that cannot be read is
-    skipped, so its process counts as not live (#1520).
+    the group with ``ps``. Raises ``GroupObserverUnavailable`` when ``/proc`` cannot
+    show the group empty (``_proc_has_live_member`` names each case), or when neither
+    can be read, rather than report a group empty that may not be. A probe that fails
+    other than ``ESRCH`` or ``EPERM`` raises its raw ``OSError``.
 
     Not probed: on Linux, a thread-group leader whose main thread has exited while
     its other threads run is said to read ``Z`` in ``/proc/<pid>/stat``; such a member
@@ -254,7 +253,7 @@ def group_has_live_member(pgid: int) -> bool:
     _require_group(pgid)
     proc = Path("/proc")
     if (proc / "self" / "stat").is_file():
-        return any(True for _ in _proc_live_members(proc, pgid))
+        return _proc_has_live_member(proc, pgid)
     if sys.platform.startswith("linux"):
         # Linux signals a zombie, so without /proc a probe would count the held
         # leader as live forever.
@@ -267,26 +266,123 @@ def group_has_live_member(pgid: int) -> bool:
     return _ps_has_live_member(pgid)
 
 
-def _proc_live_members(proc: Path, pgid: int):
+def _proc_has_live_member(proc: Path, pgid: int) -> bool:
+    """Whether ``/proc`` shows group ``pgid`` a member that is not a zombie.
+
+    ``True`` as soon as one is read. ``False`` only when ``/proc`` hides no process
+    and the group was confirmed empty; otherwise ``GroupObserverUnavailable``:
+
+    - ``/proc`` is mounted ``hidepid``, or its mount cannot be read (#1520).
+      ``hidepid`` leaves another owner's process out of the listing, or unreadable,
+      whatever ``gid=`` exempts and even for a caller ptrace would let see it: none of
+      that is checked, so such a host fails closed.
+    - A ``stat`` that cannot be read or parsed, unless no live member was found
+      either (``_proc_member``).
+    - The listing did not settle (#1529). A member can fork after ``/proc`` is listed
+      and then exit before its ``stat`` is read, so one scan sees neither it nor its
+      child. Each listing is followed by another, and the pids the next one adds are
+      read in turn; the group is empty only once a listing adds no pid this call has
+      not read. A child forked since the previous listing is in the next one if it is
+      alive, and is new there, so it is read. After ``PROC_LISTINGS`` listings that
+      each added a pid, the answer is unknown.
+
+    What confirming does not cover, none of it probed: a pid reused between two
+    listings counts as read; and a process outside the group that later joins it with
+    ``setpgid`` is not looked for again.
+    """
+    _require_unhidden(proc, pgid)
+    read: set[int] = set()
+    unknown: list[str] = []
+    for listing in range(PROC_LISTINGS):
+        added = sorted(_proc_pids(proc, pgid) - read)
+        if listing and not added:
+            break
+        for pid in added:
+            read.add(pid)
+            member = _proc_member(proc, pid, pgid)
+            if member is True:
+                return True
+            if member is not False:
+                unknown.append(member)
+    else:
+        raise GroupObserverUnavailable(
+            f"cannot list process group {pgid}: {proc} did not settle in {PROC_LISTINGS} listings")
+    if unknown:
+        raise GroupObserverUnavailable(f"cannot list process group {pgid}: {'; '.join(unknown)}")
+    return False
+
+
+def _proc_pids(proc: Path, pgid: int) -> set[int]:
     try:
         entries = list(proc.iterdir())
     except OSError as exc:  # EMFILE, ENFILE, ENOMEM, EACCES: the listing did not answer
         raise GroupObserverUnavailable(f"cannot list process group {pgid}: {proc}: {exc}") from exc
-    for entry in entries:
-        if not entry.name.isdecimal():
-            continue
-        try:
-            stat = (entry / "stat").read_bytes()
-        except OSError:  # it exited while the listing ran, or is not ours to read
-            continue
-        # The command name is in parentheses and may hold any byte, ')' and spaces
-        # included, so the fields are counted from its last ')'.
-        fields = stat.rpartition(b")")[2].split()
-        if len(fields) < 3:
-            continue
-        state, group = fields[0], fields[2]
-        if group == str(pgid).encode() and state not in (b"Z", b"X"):
-            yield int(entry.name)
+    return {int(entry.name) for entry in entries if entry.name.isdecimal()}
+
+
+def _proc_member(proc: Path, pid: int, pgid: int) -> bool | str:
+    """``True``: a live member of ``pgid``. ``False``: not one. A string: unknown, and why.
+
+    Each answer a ``stat`` read can give:
+    - read and parsed: its group and state decide, a zombie (``Z``) or dead (``X``)
+      process being no live member;
+    - ``ENOENT`` or ``ESRCH``: the process exited during the scan, so it is no live
+      member now; a child it forked first is the next listing's (#1529);
+    - any other error (``EACCES`` under ``hidepid``, ``EMFILE``, ``ENFILE``,
+      ``ENOMEM``, ``EIO``): unknown, since a live member may be the one unread (#1520);
+    - read but too short to parse, the empty read included: unknown, the same way.
+    """
+    try:
+        stat = (proc / str(pid) / "stat").read_bytes()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except OSError as exc:
+        return f"{pid}: {exc}"
+    # The command name is in parentheses and may hold any byte, ')' and spaces
+    # included, so the fields are counted from its last ')'.
+    head, paren, rest = stat.rpartition(b")")
+    fields = rest.split()
+    if not paren or len(fields) < 3:
+        return f"{pid}: stat cannot be parsed: {stat[:80]!r}"
+    state, group = fields[0], fields[2]
+    return group == str(pgid).encode() and state not in (b"Z", b"X")
+
+
+# The values a hidepid option shows that hide nothing: old kernels print the number,
+# 5.8 and later the name.
+_HIDEPID_OFF = (b"0", b"off")
+
+
+def _require_unhidden(proc: Path, pgid: int) -> None:
+    """Refuse a ``proc`` that may hide processes: one mounted ``hidepid``, or one whose
+    mount ``self/mountinfo`` does not show.
+
+    The option may sit in the mount's options or, after the ``-`` separator, the
+    superblock's. Of several mounts on ``/proc``, the last line is the one on top.
+    The line looked for is ``/proc``'s, the one directory this reader is given outside
+    the tests, which stand another directory in for it; ``mountinfo`` writes mount
+    points relative to the reader's root, so a chroot reads ``/proc`` too.
+    """
+    try:
+        lines = (proc / "self" / "mountinfo").read_bytes().splitlines()
+    except OSError as exc:
+        raise GroupObserverUnavailable(
+            f"cannot list process group {pgid}: cannot read {proc}'s mount: {exc}") from exc
+    mount = None
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 4 and fields[4] == b"/proc":
+            mount = fields
+    if mount is None:
+        raise GroupObserverUnavailable(
+            f"cannot list process group {pgid}: no mount for /proc in {proc}/self/mountinfo")
+    for field in mount:
+        for option in field.split(b","):
+            name, _, value = option.partition(b"=")
+            if name == b"hidepid" and value not in _HIDEPID_OFF:
+                raise GroupObserverUnavailable(
+                    f"cannot list process group {pgid}: {proc} is mounted hidepid={value.decode(errors='replace')},"
+                    " which can hide a member")
 
 
 def _ps_has_live_member(pgid: int) -> bool:
@@ -323,11 +419,10 @@ def _live_or_unknown(pgid: int) -> bool:
     try:
         return group_has_live_member(pgid)
     # Neither answer is evidence the group is empty, so each counts as live.
-    # ``GroupObserverUnavailable`` is a ``/proc`` listing or ``ps`` that did not
-    # answer. The one raw ``OSError`` left is an ``os.killpg`` probe failing other
+    # ``GroupObserverUnavailable`` is a ``/proc`` or ``ps`` that could not show the
+    # group empty. The one raw ``OSError`` left is an ``os.killpg`` probe failing other
     # than ESRCH or EPERM, which ``signal_group`` answers itself; ESRCH, the one empty
-    # answer, never gets here. A ``/proc/<pid>/stat`` read that fails is skipped
-    # inside the listing, not raised (#1520).
+    # answer, never gets here.
     except (GroupObserverUnavailable, OSError):
         return True
 
@@ -373,24 +468,35 @@ def exited_unreaped(pid: int, timeout: float) -> bool:
     3.13, which the engines' floor admits, so there a kqueue ``NOTE_EXIT`` watch. A
     child that already exited, a zombie, cannot be watched: kqueue answers with an
     ``EV_ERROR`` event carrying ``ESRCH``, which is read as the exit. Any other
-    error raises ``GroupObserverUnavailable`` rather than pass for one.
+    error, and an ``OSError`` from ``waitid``, ``kqueue()`` or its ``control`` (ECHILD
+    for a pid that is not this process's child, EMFILE, ENOMEM), raises
+    ``GroupObserverUnavailable`` rather than pass for an exit or escape as a raw
+    ``OSError`` (#1520).
     """
     if hasattr(os, "waitid"):
         deadline = time.monotonic() + timeout
-        while os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+        while True:
+            try:
+                waited = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+            except OSError as exc:
+                raise GroupObserverUnavailable(f"cannot watch process {pid}'s exit: {exc}") from exc
+            if waited is not None:
+                return True
             if time.monotonic() >= deadline:
                 return False
             time.sleep(GROUP_POLL_SECONDS)
-        return True
     if hasattr(select, "kqueue"):
-        queue = select.kqueue()
         try:
-            watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
-                                  flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-                                  fflags=select.KQ_NOTE_EXIT)
-            events = queue.control([watch], 1, timeout)
-        finally:
-            queue.close()
+            queue = select.kqueue()
+            try:
+                watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                      flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                      fflags=select.KQ_NOTE_EXIT)
+                events = queue.control([watch], 1, timeout)
+            finally:
+                queue.close()
+        except OSError as exc:
+            raise GroupObserverUnavailable(f"kqueue could not watch process {pid}'s exit: {exc}") from exc
         if not events:
             return False
         if events[0].flags & select.KQ_EV_ERROR:
