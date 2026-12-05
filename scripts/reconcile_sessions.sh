@@ -101,11 +101,21 @@ _die() {
 # deadline on every supported platform instead of silently dropping the bound
 # when the optional GNU `timeout` / `gtimeout` utility is absent. A new process
 # group lets the timeout reap transport helpers spawned beneath gh, git, or uv.
+# The group is signalled through lib/subprocess_runner.py's `signal_group` (#1508).
 _bounded_run() {
     local seconds="$1"
     shift
     python3 -c '
 import os, select, signal, subprocess, sys, time
+
+sys.path.insert(0, sys.argv[1])
+try:
+    from subprocess_runner import GROUP_DENIED, GROUP_GONE, signal_group, wait_group_empty
+except ImportError as exc:
+    print(f"[reconcile] could not load the process-group stop from {sys.argv[1]}: {exc}",
+          file=sys.stderr)
+    sys.exit(127)
+del sys.argv[1]
 
 seconds = float(sys.argv[1])
 shim = r"""
@@ -168,21 +178,34 @@ finally:
 for handled_signal in handled_signals:
     signal.signal(handled_signal, cancel)
 
+GRACE_SECONDS = 1
+
 def stop_group(first_signal=None):
+    # The shim leads this group, and nothing reaps it before the process.wait()
+    # below, so every signal and probe here names a group id that cannot have
+    # been reused (#1508). A completed command takes SIGKILL alone; a
+    # timeout or a cancel sends its first signal and waits out the grace first.
     for handled_signal in handled_signals:
         signal.signal(handled_signal, signal.SIG_IGN)
-    if first_signal is not None:
-        try:
-            os.killpg(process.pid, first_signal)
-        except ProcessLookupError:
-            pass
-        # The shim always remains the group leader. Give every descendant the
-        # full grace period before unconditional group-wide escalation.
-        time.sleep(1)
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    signals = (signal.SIGKILL,) if first_signal is None else (first_signal, signal.SIGKILL)
+    outcome = None
+    for signum in signals:
+        outcome = signal_group(process.pid, signum)
+        if outcome == GROUP_GONE:
+            break
+        if outcome != GROUP_DENIED and signum != signal.SIGKILL:
+            # The shim holds its group open through these signals, so this waits
+            # out the whole grace, giving every descendant all of it.
+            wait_group_empty(process.pid, GRACE_SECONDS)
+    # EPERM names no single cause (signal_group): macOS answers it for a group of
+    # zombies alone, and any platform for a live member of another owner. Only the
+    # second leaves something running; a group that cannot be listed counts as it.
+    if outcome == GROUP_DENIED and not wait_group_empty(process.pid, 0):
+        print(f"[reconcile] warning: process group {process.pid} refused a signal "
+              "and may still have a live member; it was left as it is", file=sys.stderr)
+    # The shim by its pid, which is ours to signal whatever its group answered, so
+    # the wait below cannot block on a shim a refused group signal did not reach.
+    process.kill()
     process.wait()
 
 try:
@@ -209,7 +232,7 @@ try:
 except ValueError:
     sys.exit(127)
 sys.exit(returncode)
-' "$seconds" "$@"
+' "$SCRIPT_DIR/lib" "$seconds" "$@"
 }
 
 # Bounded `gh` with a short timeout. Callers preserve its status: an

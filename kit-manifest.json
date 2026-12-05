@@ -479,6 +479,7 @@
         "scripts/lib/triage/recovery.py",
         "scripts/lib/triage/storage.py",
         "scripts/pr_watch.py",
+        "scripts/reconcile_sessions.sh",
         "scripts/session_cleanup.py",
         "scripts/sweep_scratch.py"
       ],
@@ -720,7 +721,7 @@
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
-      "sha256": "85b613867ba55687d5f7f750967aab1a1613bc2b6dcdd8d01731157c3d75d70d"
+      "sha256": "49d6484e70adb96d0c10a0cff5e08f437ef98ee6bd2d51140f47f171df9f2f8c"
     },
     "scripts/review_eval.py": {
       "role": "repo-only",
@@ -892,11 +893,11 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "de2a6c00d3b3c5b6e25dc68617fc9f623d35d051d6885e7af59fde7fc61ff95f"
+      "sha256": "93165b7c0ec2ec27a267a67cd617b580843d69aa1fda05a6f9ae2b0e2378f674"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
-      "sha256": "22e3c4a307c2398bf11f262e226afbe4414001042cfe4c3299d1a664b3e16f08"
+      "sha256": "6773cf96c703f7bd2c1907ee4e09792c42e7526627f3d5bdcae2a9c880d8f377"
     },
     "scripts/tests/test_record_prose.py": {
       "role": "test",
@@ -908,7 +909,7 @@
     },
     "scripts/tests/test_review_eval.py": {
       "role": "repo-only",
-      "sha256": "8b69ce484a7fb4a150ba7c0740458d826d081ad19607c4e702db61071f4ef06d"
+      "sha256": "196c2883860f1077147c30b3a2cfb1479df28f63e3edab4f59d66f340720eeaf"
     },
     "scripts/tests/test_runtime_parity_matrix.py": {
       "role": "repo-only",

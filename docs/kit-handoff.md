@@ -351,14 +351,16 @@ acceptance record and its limits. The model replies were scripted; lane merges r
 On 2026-11-19 the operator accepted step 2c for isolated Claude lanes, including
 the GitHub CLI controls in #1477 and launcher checks in #1478. Ordinary host lanes remain outside that decision.
 
-▶ Next: the rest of step 3d's process-group half. #1516 added the shared group stop to
-`lib/subprocess_runner.py` and moved `review_eval.py` onto it, and #1508's second pull
-request moved `launch_lane.py`. PR #1528 moved `runtime_smoke.py` onto it with an
-explicit claim per registered group (#1517), and took the runner's carried LOWs except
-the unprobed `/proc` zombie-leader note, which `group_has_live_member`'s docstring
-records. `hidepid` and unreadable `/proc` entries are #1520's. #1508 holds
-`reconcile_sessions.sh` and the test that pins `review_eval.py`'s SIGKILL (#1508's
-comment of 2026-11-26). The watcher (`_gh`),
+▶ Next: step 3d's follow-ups. Every site #1508 named now stops its group through
+`lib/subprocess_runner.py`. #1516 added the shared stop and moved `review_eval.py`
+onto it, #1519 moved `launch_lane.py`, and PR #1528 moved `runtime_smoke.py` with an
+explicit claim per registered group (#1517). The pull request from
+`feat/reconcile-group-stop` moved `reconcile_sessions.sh` and pinned
+`review_eval.py`'s group SIGKILL (#1508's comment of 2026-11-26). PR #1528 took the
+runner's carried LOWs except the unprobed `/proc` zombie-leader note, which
+`group_has_live_member`'s docstring records. The process-group half's remainder is
+#1520 (`hidepid` and unreadable `/proc` entries), #1529 and #1530; the Git half's is
+#1526 and #1499. The watcher (`_gh`),
 `session_cleanup.py`'s `git()`, `sweep_scratch.py`'s Git calls,
 `archive_plan_sessions.py`'s recovery-hint reads, `review_eval.py`'s Git calls and
 `_run_engine`, `kit_doctor.py`'s `_git_run`, and `lib/triage/`'s `git_output`, sweep
