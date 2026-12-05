@@ -166,10 +166,11 @@ def run_stdout(argv: list[str], *, cwd: Path | None, timeout: int, stdin_text: s
 # leader that has exited, so none of them may run first.
 #
 # ``signal_group`` is this module's one ``os.killpg`` call. The engines moved onto it,
-# ``review_eval.py``, ``launch_lane.py`` and ``runtime_smoke.py``, signal groups only
-# through these functions, and a test holds them to that; ``reconcile_sessions.sh``
-# (#1508) still signals groups itself until it moves. Which functions each engine
-# calls differs: ``review_eval.py`` uses ``signal_group`` and ``exited_unreaped``;
+# ``review_eval.py``, ``launch_lane.py``, ``runtime_smoke.py`` and
+# ``reconcile_sessions.sh`` (#1508), signal groups only through these functions, and
+# tests hold them to that. Which functions each engine calls differs:
+# ``reconcile_sessions.sh`` uses ``signal_group`` and ``wait_group_empty``;
+# ``review_eval.py`` uses ``signal_group`` and ``exited_unreaped``;
 # ``runtime_smoke.py`` uses ``stop_group``, ``signal_group``, ``group_has_live_member``
 # and ``exited_unreaped``.
 # ``launch_lane.py`` composes its own two legs from ``signal_group``,
@@ -328,8 +329,9 @@ def _proc_member(proc: Path, pid: int, pgid: int) -> bool | str:
       process being no live member;
     - ``ENOENT`` or ``ESRCH``: the process exited during the scan, so it is no live
       member now; a child it forked first is the next listing's (#1529);
-    - any other error (``EACCES`` under ``hidepid``, ``EMFILE``, ``ENFILE``,
-      ``ENOMEM``, ``EIO``): unknown, since a live member may be the one unread (#1520);
+    - any other error (``EPERM`` under ``hidepid=1``, ``EACCES``, ``EMFILE``,
+      ``ENFILE``, ``ENOMEM``, ``EIO``): unknown, since a live member may be the one
+      unread (#1520);
     - read but too short to parse, the empty read included: unknown, the same way.
     """
     try:

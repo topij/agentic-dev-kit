@@ -300,9 +300,9 @@ def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, mo
         sr.group_has_live_member(700)
 
 
-# A /proc mounted hidepid leaves another owner's process out of the listing (2, or
-# `invisible`) or unreadable (1, `noaccess`; 4, `ptraceable`), so nothing read from it
-# shows a group empty (#1520). Older kernels print the number, newer ones the name,
+# A /proc mounted hidepid leaves another owner's process unreadable (1, `noaccess`)
+# or out of the listing (2, `invisible`; 4, `ptraceable`, which hides what the caller
+# cannot ptrace), so nothing read from it shows a group empty (#1520). Older kernels print the number, newer ones the name,
 # and either may sit in the mount's or the superblock's options.
 @pytest.mark.parametrize("line", [
     b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=2\n",
@@ -357,6 +357,7 @@ def _stat_reads(monkeypatch, proc: Path, on_read) -> None:
 
 
 @pytest.mark.parametrize("error", [
+    PermissionError(errno.EPERM, "Operation not permitted"),
     PermissionError(errno.EACCES, "Permission denied"),
     OSError(errno.EMFILE, "Too many open files"),
     OSError(errno.EIO, "Input/output error"),
@@ -393,7 +394,9 @@ def test_a_live_member_answers_even_beside_an_unreadable_entry(tmp_path, monkeyp
     assert sr._proc_has_live_member(proc, 700) is True
 
 
-@pytest.mark.parametrize("stat", [b"", b"701 (truncated", b"701 (short) S"])
+# The last case has fields enough but no ')': counted from a missing one, its third
+# field would be read as the group.
+@pytest.mark.parametrize("stat", [b"", b"701 (truncated", b"701 (short) S", b"701 (x S 700 700 700 0"])
 def test_a_stat_that_cannot_be_parsed_is_unknown(tmp_path, stat) -> None:
     proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0", 701: stat})
     with pytest.raises(sr.GroupObserverUnavailable, match="701"):

@@ -278,7 +278,7 @@
     },
     "scripts/launch_lane.py": {
       "role": "engine",
-      "sha256": "a5b7d4c5ec982cefdbc73aac792af681455b5c28bb4aeeda5f3d3d70256a37f8"
+      "sha256": "d3fbb75fa9cd7683ac6c880cd9fc6a5f308f1af419d9291eec63bbc1a949c48d"
     },
     "scripts/lib/adapter_templates/claude/adopt.md": {
       "role": "template",
@@ -484,7 +484,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "97b0399539f528d2a538e494c9905a5b4077b88f1c7f2d229cee26b97ce92c05"
+      "sha256": "812a867e422cfac4f4324ff8629ee8ab4ee78eda53a2a2b53111b6ddb3358192"
     },
     "scripts/lib/systemize/__init__.py": {
       "role": "engine",
@@ -893,7 +893,7 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "338880af5daaf511cf4696f5b8ea1741122d8891a88b1eec96592559022b380e"
+      "sha256": "0642a01f6316a9cae76c458d7b76a28fb041c859d8080916d1e9c37f29171e13"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
