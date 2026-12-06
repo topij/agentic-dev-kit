@@ -1076,8 +1076,9 @@ def test_no_local_config_overlay_is_tracked():
     local to one checkout. One committed with `git add -f` would set it for every
     checkout of its branch, through a pull request that never touches
     `config/dev-model.yaml`. This fails the suite, and so CI, on that pull request.
-    `kitconfig.load_config` runs no Git command, so this test is the guard; the
-    check itself is `_assert_no_tracked_overlay`, which the tests below exercise."""
+    `kitconfig.load_config` also refuses such an overlay (#1538), so an adopter
+    that declines this file keeps that guard; the check here is
+    `_assert_no_tracked_overlay`, which the tests below exercise."""
     if not (REPO_ROOT / ".git").exists():
         pytest.skip(f"{REPO_ROOT} is not a Git checkout, so nothing in it is tracked")
     _assert_no_tracked_overlay(REPO_ROOT)
@@ -1125,6 +1126,84 @@ def test_the_overlay_check_finds_a_force_added_overlay(tmp_path, monkeypatch, co
     with pytest.raises(AssertionError, match="Git tracks a local config overlay"):
         _assert_no_tracked_overlay(root)
     assert not list((decoy / ".git").glob("index"))
+
+
+def _overlay_repo(tmp_path, overlay_name="dev-model.local.yaml"):
+    """A repository with a tracked config and an untracked overlay beside it."""
+    import subprocess
+
+    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+             "-c", "commit.gpgsign=false", *args],
+            check=True, capture_output=True, env={**clean, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
+        )
+
+    root = tmp_path / "repo"
+    (root / "config").mkdir(parents=True)
+    git("init", "-q")
+    (root / ".gitignore").write_text("config/*.local.yaml\n", encoding="utf-8")
+    (root / "config" / "dev-model.yaml").write_text("systemize:\n  operator_logins: []\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    (root / "config" / overlay_name).write_text("systemize:\n  operator_logins: [operator]\n", encoding="utf-8")
+    return root, git
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["committed", "staged"])
+@pytest.mark.parametrize("name", ["dev-model.local.yaml", "Dev-Model.Local.yaml"])
+def test_load_config_refuses_an_overlay_git_tracks(tmp_path, monkeypatch, committed, name):
+    """#1538: the guard lives in the loader, so an adopter that declines this
+    test file keeps it. An untracked overlay applies; a force-added one, staged
+    or committed, under any letter case, is refused, and an inherited GIT_DIR
+    naming another repository does not hide it."""
+    root, git = _overlay_repo(tmp_path, name)
+    config = root / "config" / "dev-model.yaml"
+    loaded_name = "dev-model.local.yaml"
+    if not (root / "config" / loaded_name).is_file():
+        pytest.skip("a case-sensitive filesystem does not serve this name to the loader's path")
+    assert kitconfig.get(kitconfig.load_config(config), "systemize.operator_logins") == ["operator"]
+
+    git("add", "-f", f"config/{name}")
+    if committed:
+        git("commit", "-q", "-m", "commit the overlay")
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    monkeypatch.setenv("GIT_DIR", str(decoy))
+    with pytest.raises(ValueError, match="local config overlay is tracked by Git"):
+        kitconfig.load_config(config)
+    # The tracked file alone still loads.
+    assert kitconfig.get(kitconfig.load_config(config, overlay=False), "systemize.operator_logins") == []
+
+
+def test_load_config_applies_an_overlay_outside_any_repository(tmp_path, monkeypatch):
+    """Outside a Git repository nothing is tracked, so the overlay applies."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    (tmp_path / "dev-model.yaml").write_text("systemize:\n  operator_logins: []\n", encoding="utf-8")
+    (tmp_path / "dev-model.local.yaml").write_text("systemize:\n  operator_logins: [operator]\n", encoding="utf-8")
+    assert kitconfig._tracked_overlay(tmp_path / "dev-model.local.yaml") == []
+    loaded = kitconfig.load_config(tmp_path / "dev-model.yaml")
+    assert kitconfig.get(loaded, "systemize.operator_logins") == ["operator"]
+
+
+@pytest.mark.parametrize("failure", ["no-git", "git-error"])
+def test_load_config_refuses_an_overlay_when_git_cannot_answer(tmp_path, monkeypatch, failure):
+    """An empty answer is what lets the overlay apply, so a read that fails
+    refuses rather than returning one."""
+    import subprocess
+
+    root, _ = _overlay_repo(tmp_path)
+
+    def broken(*args, **kwargs):
+        if failure == "no-git":
+            raise FileNotFoundError(2, "No such file or directory", "git")
+        return subprocess.CompletedProcess(args[0], 128, b"", b"fatal: detected dubious ownership")
+
+    monkeypatch.setattr(kitconfig.subprocess, "run", broken)
+    with pytest.raises(ValueError, match="cannot tell whether Git tracks the local config overlay"):
+        kitconfig.load_config(root / "config" / "dev-model.yaml")
 
 
 def test_the_overlay_check_fails_when_git_cannot_read(tmp_path):

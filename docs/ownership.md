@@ -32,7 +32,7 @@ after the approved refresh gives the next upgrade its comparison point.
 | --- | --- |
 | Living plan, friction inbox and their project records | The adopter owns the content. Point the kit at the project's files. This source repository uses `docs/kit-handoff.md` for its own work and ships `docs/handoff.md` as starting content. |
 | `config/dev-model.yaml` | The adopter sets paths and project policy using the schema for its profile. Full's `init.sh` migrates supported config and seeds unclaimed templates. Lite uses the small schema in [Lite adoption](agentic-dev-kit/workflows/adopt.md#lite-profile). |
-| Full `config/dev-model.local.yaml` | The checkout owner can set keys accepted by the [config reader](../scripts/lib/kitconfig.py), including `systemize.operator_logins`. Keep the overlay gitignored. A fresh clone or plain linked worktree reads tracked values until it has its own overlay. |
+| Full `config/dev-model.local.yaml` | The checkout owner can set keys accepted by the [config reader](../scripts/lib/kitconfig.py), including `systemize.operator_logins`. Keep the overlay gitignored: the config reader refuses an overlay Git tracks. A fresh clone or plain linked worktree reads tracked values until it has its own overlay. |
 | `AGENTS.md` and `CLAUDE.md` | The adopter maintains its root instructions. For Lite, keep the kit's session-discipline bullets and put project-specific source commands beneath the `session-start` or `wrap-up` headings. For Full, the installer seeds missing or explicitly unclaimed root guides. |
 
 ## Lite installation
