@@ -273,12 +273,14 @@ def _proc_has_live_member(proc: Path, pgid: int) -> bool:
     ``True`` as soon as one is read. ``False`` only when ``/proc`` hides no process
     and the group was confirmed empty; otherwise ``GroupObserverUnavailable``:
 
+    - The ``/proc`` listing itself fails (``EMFILE``, ``ENFILE``, ``ENOMEM``,
+      ``EACCES``).
     - ``/proc`` is mounted ``hidepid``, or its mount cannot be read (#1520).
       ``hidepid`` leaves another owner's process out of the listing, or unreadable,
       whatever ``gid=`` exempts and even for a caller ptrace would let see it: none of
       that is checked, so such a host fails closed.
-    - A ``stat`` that cannot be read or parsed, unless no live member was found
-      either (``_proc_member``).
+    - A ``stat`` that cannot be read or parsed, and no live member was found
+      (``_proc_member``).
     - The listing did not settle (#1529). A member can fork after ``/proc`` is listed
       and then exit before its ``stat`` is read, so one scan sees neither it nor its
       child. Each listing is followed by another, and the pids the next one adds are
