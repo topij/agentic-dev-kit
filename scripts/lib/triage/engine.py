@@ -798,15 +798,24 @@ def _require_writable_directory(directory: Path) -> None:
 def _require_candidates_on_protected_head(
     settings: Settings, identity: dict[str, Any], candidates: list[Candidate]
 ) -> None:
-    """Refuse a restart whose inbox holds a block the protected head's inbox lacks (#1539).
+    """Refuse a restart whose inbox holds a block the protected head's inbox does not (#1539).
 
     A safe-restart receipt proves the previous run's sweep landed on the protected
     branch, not that the invoking checkout has it. The draft parses this
     checkout's inbox, so a checkout still behind that sweep would draft, and
-    file, the blocks it already filed. Compared by block digest, as a subset: a
-    checkout whose blocks are all still in the head's inbox drafts as before,
-    however far behind it is. The check runs before anything is reserved, so a
-    refusal leaves the gate and the receipt as they were.
+    file, the blocks it already filed. Compared by block digest: a checkout whose
+    every block is, byte for byte, a block of the head's inbox drafts as before.
+    A block's bytes run to the next entry or heading, so a block the head has since
+    appended an entry after, or moved, can read as changed and is then refused, as
+    the sweep would refuse it after the tracker creates (`sweep_groups` finds a
+    frozen block by its exact bytes). The check runs before anything is reserved, so a refusal
+    leaves the gate and the receipt as they were.
+
+    `git show` gives the blob's bytes, not the checkout's, so a checkout whose Git
+    converts line endings (`core.autocrlf`) is refused too. A run frozen from such
+    a checkout does not earn the receipt either, since `_sweep_landed` looks for
+    its CRLF blocks in the LF blobs. Reading the head with `git cat-file --filters`
+    would give the bytes a checkout of it holds.
 
     Only a restart takes it. Every other draft also parses this checkout's inbox
     against a recorded protected head, and drafting uncommitted entries is a
@@ -836,8 +845,9 @@ def _require_candidates_on_protected_head(
     if missing:
         raise TriageError(
             f"the friction log here holds {len(missing)} block(s) the protected branch head "
-            f"{head} does not ({', '.join(missing)}): update this checkout to the protected "
-            "branch, or merge the blocks first, then rerun",
+            f"{head} does not hold byte for byte ({', '.join(missing)}): a block's bytes run "
+            "to the next entry, so update this checkout to the protected branch, or merge "
+            "the blocks first, then rerun",
             outcome="operator-held",
         )
 

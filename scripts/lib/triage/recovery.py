@@ -667,7 +667,7 @@ def _sweep_landed(settings: Settings, parsed: dict[str, Any], merge_commit: Any)
     and present in its archive, and still gone from the protected ref's. That
     proves the protected ref, not the invoking checkout, so the restart that
     follows also refuses a checkout whose inbox holds a block the protected
-    ref's inbox lacks (#1539).
+    ref's inbox does not hold byte for byte (#1539).
     """
     swept = _swept_blocks(parsed)
     if swept is None or not isinstance(merge_commit, str) or not OID_RE.fullmatch(merge_commit):

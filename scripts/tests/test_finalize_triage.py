@@ -1709,7 +1709,7 @@ def test_a_restart_refuses_an_inbox_the_protected_head_does_not_hold(
     assert state_path.read_bytes() == receipt
     assert sorted(tmp_path.rglob("frozen_live_*")) == frozen
 
-    # Behind the head but holding nothing it lacks is level enough.
+    # Level with the head again, the restart drafts.
     inbox.write_bytes(level)
     restarted = run("new", context="interactive", request={}, start=root)
     assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"

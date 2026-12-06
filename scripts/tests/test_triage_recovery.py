@@ -516,3 +516,47 @@ def test_the_restart_inbox_guard_fails_closed(tmp_path: Path, monkeypatch: pytes
     assert raised.value.outcome == "operator-held"
     expected = "absent at the protected branch head" if case == "absent-at-head" else "cannot read the friction log"
     assert expected in str(raised.value)
+
+
+@pytest.mark.parametrize("case", ["span-intact", "span-changed", "local-only", "block-edited"])
+def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte(
+    tmp_path: Path, case: str
+) -> None:
+    """#1539: the guard admits a block only when the head's inbox holds it byte for
+    byte, which is how the sweep later finds it (`sweep_groups`). A checkout behind
+    the head by a block that leaves its own spans intact restarts; one whose last
+    block the head appended after reads as changed, because a block's span runs to
+    the next entry, and is refused, since the sweep would refuse it after filing."""
+    from triage import engine
+    from triage.inbox import parse, sweep_groups
+
+    current = settings(tmp_path)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    head_raw = b"# Log\n\n## 2026-01-03\n\n- **Newer.** later.\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n"
+    current.paths.friction_log.write_bytes(head_raw)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "-m", "head"], check=True, env=env)
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+    checkout = {
+        # Behind by the newer section; both blocks keep their bytes.
+        "span-intact": b"# Log\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n",
+        # Behind by C only, but A now ends at EOF where the head's A runs on to C.
+        "span-changed": b"# Log\n\n## 2026-01-02\n\n- **A.** x\n",
+        "local-only": head_raw + b"\n- **Local.** never merged.\n",
+        "block-edited": head_raw.replace(b"- **C.** y", b"- **C.** y, edited"),
+    }[case]
+    candidates = parse(checkout)
+    assert candidates
+    swept = {candidates[0].candidate_id} if case in {"span-intact", "span-changed"} else {candidates[-1].candidate_id}
+    if case == "span-intact":
+        engine._require_candidates_on_protected_head(current, {"protected_branch_head": head}, candidates)
+        sweep_groups(head_raw, candidates, swept)
+        return
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, {"protected_branch_head": head}, candidates)
+    assert raised.value.outcome == "operator-held"
+    assert "byte for byte" in str(raised.value)
+    with pytest.raises(TriageError, match="frozen source block changed"):
+        sweep_groups(head_raw, candidates, swept)

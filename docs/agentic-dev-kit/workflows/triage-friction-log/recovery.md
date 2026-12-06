@@ -177,10 +177,11 @@ matches the current gate but carries neither a prepared nor state-present held-e
 | `ungated-invalid-unattended` | scheduled or unattended | absent | `invalid-state` | absent | not applicable | Preserve everything and report operator-held. |
 | `ungated-absent` | any | absent | `absent` | absent | not applicable | Start a new isolated test draft. |
 
-The `ungated-safe-restart` route drafts only from a checkout whose friction log holds no
-block that the friction log at the recorded `refs/remotes/origin/<protected>` lacks. The
-receipt proves the earlier sweep there, not in this checkout. Otherwise it stops
-operator-held before reserving anything, with the receipt untouched.
+The `ungated-safe-restart` route drafts only from a checkout whose every friction-log
+block is, byte for byte, a block of the friction log at the recorded
+`refs/remotes/origin/<protected>`. The receipt proves the earlier sweep there, not in
+this checkout. Otherwise it stops operator-held before reserving anything, with the
+receipt untouched.
 
 ### State-present held-evidence procedure
 
