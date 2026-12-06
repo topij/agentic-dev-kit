@@ -545,13 +545,19 @@ def _receipts(sessions_dir: Path) -> tuple[list[Path], list[dict[str, str]]]:
     receipts: list[Path] = []
     unlisted: list[dict[str, str]] = []
     try:
-        lanes = sorted(
-            entry.path for entry in os.scandir(sessions_dir)
-            if not entry.name.startswith(".") and entry.is_dir()
-        )
+        entries = [entry for entry in os.scandir(sessions_dir) if not entry.name.startswith(".")]
     except OSError as exc:
         return [], [{"path": str(sessions_dir), "reason": f"{type(exc).__name__}: {exc.strerror or exc}"}]
-    for lane in lanes:
+    lanes: list[str] = []
+    for entry in entries:
+        # One entry whose type cannot be read (a symlink loop, say) is that
+        # entry's failure, not the sessions directory's: the other lanes list.
+        try:
+            if entry.is_dir():
+                lanes.append(entry.path)
+        except OSError as exc:
+            unlisted.append({"path": entry.path, "reason": f"{type(exc).__name__}: {exc.strerror or exc}"})
+    for lane in sorted(lanes):
         try:
             receipts.extend(
                 Path(entry.path) for entry in os.scandir(lane)
@@ -559,7 +565,7 @@ def _receipts(sessions_dir: Path) -> tuple[list[Path], list[dict[str, str]]]:
             )
         except OSError as exc:
             unlisted.append({"path": lane, "reason": f"{type(exc).__name__}: {exc.strerror or exc}"})
-    return sorted(receipts), unlisted
+    return sorted(receipts), sorted(unlisted, key=lambda item: item["path"])
 
 
 def _rank_value(row: dict[str, Any], rank_by: str) -> float:

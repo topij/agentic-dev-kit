@@ -274,7 +274,7 @@
     },
     "scripts/lane_usage.py": {
       "role": "engine",
-      "sha256": "26120a25708f4dee40d307fea7717f46f76ea78e990969c3b525d1320b3df878"
+      "sha256": "98579bfe6bc4924d5040c33288ef16bb3b626235b7d57956de2f516757213ae6"
     },
     "scripts/launch_lane.py": {
       "role": "engine",
@@ -849,7 +849,7 @@
     },
     "scripts/tests/test_lane_usage.py": {
       "role": "test",
-      "sha256": "42d5f90d4a853f4b1bc8f852b8364f804f94ece2d3b2bae85ebd8a6bf4c19eb4"
+      "sha256": "899c9ac6855075fdf48d241e0159c1e99a48fd26d89735b08570db46b45b8747"
     },
     "scripts/tests/test_lite_profile_docs.py": {
       "role": "repo-only",

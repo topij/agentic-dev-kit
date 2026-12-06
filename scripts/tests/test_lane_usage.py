@@ -353,6 +353,39 @@ def test_an_unlistable_sessions_directory_is_not_an_empty_scan(tmp_path: Path, m
     assert lane_usage.build_report(sessions, tmp_path / "projects")["unlisted_dirs"] == []
 
 
+def test_one_unreadable_entry_does_not_discard_the_other_lanes(tmp_path: Path) -> None:
+    """A symlink loop beside readable lanes is that entry's failure: the lanes
+    still list, and the loop is reported, so `--strict` fails on it."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    _lane(sessions, "lane-a", usage=_usage(2, 3))
+    _lane(sessions, "lane-b", usage=_usage(5, 7))
+    loop = sessions / "loop"
+    loop.symlink_to("loop")
+    strict = _run("--sessions-dir", str(sessions), "--projects-root", str(projects), "--strict", "--json")
+    assert strict.returncode == 1, strict.stdout
+    report = json.loads(strict.stdout)
+    assert sorted(row["scope"] for row in report["lanes"]) == ["lane-a", "lane-b"]
+    assert [item["path"] for item in report["unlisted_dirs"]] == [str(loop)]
+
+
+def test_entries_that_are_not_lanes_are_skipped_without_a_report(tmp_path: Path) -> None:
+    """A dot-directory, a stray file in the sessions directory and a file in a
+    lane that is not a launch receipt are neither lanes nor listing failures."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    lane = _lane(sessions, "lane-a", usage=_usage(2, 3)).parent
+    (lane / "launch-receipt-x.json.bak").write_text("{", encoding="utf-8")
+    (sessions / "notes.txt").write_text("not a lane", encoding="utf-8")
+    hidden = sessions / ".cache"
+    hidden.mkdir()
+    hidden.chmod(0)
+    try:
+        report = lane_usage.build_report(sessions, projects)
+    finally:
+        hidden.chmod(0o755)
+    assert [row["scope"] for row in report["lanes"]] == ["lane-a"]
+    assert report["unlisted_dirs"] == []
+
+
 def test_cli_honours_devkit_sessions_dir(tmp_path: Path) -> None:
     sessions, projects = tmp_path / "sessions", tmp_path / "projects"
     _lane(sessions, "lane-a", usage=_usage(2, 3))
