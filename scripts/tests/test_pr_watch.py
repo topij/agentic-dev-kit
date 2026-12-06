@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import find_repo_root  # noqa: E402
-from conftest import read_workflow, require_kit_source  # noqa: E402
+from conftest import isolated_git_env, read_workflow, require_kit_source  # noqa: E402
 
 ENGINE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -1066,18 +1066,19 @@ def test_primary_and_linked_cockpits_share_review_state(
     primary = tmp_path / "primary"
     linked = tmp_path / "linked cockpit"
     engines = Path("scripts/devkit")
-    subprocess.run(["git", "init", "-q", str(primary)], check=True)
+    git_env = isolated_git_env()
+    subprocess.run(["git", "init", "-q", str(primary)], check=True, env=git_env)
     (primary / engines).mkdir(parents=True)
     shutil.copy2(ENGINE_DIR / "pr_watch.py", primary / engines)
     shutil.copytree(ENGINE_DIR / "lib/state_paths", primary / engines / "lib/state_paths",
                     ignore=shutil.ignore_patterns("tests", "__pycache__"))
     shutil.copy2(ENGINE_DIR / "lib/kitconfig.py", primary / engines / "lib")
     shutil.copy2(ENGINE_DIR / "lib/subprocess_runner.py", primary / engines / "lib")
-    subprocess.run(["git", "-C", str(primary), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(primary), "add", "."], check=True, env=git_env)
     subprocess.run(["git", "-C", str(primary), "-c", "user.name=Fixture",
-                    "-c", "user.email=test@example.test", "commit", "-qm", "fixture"], check=True)
+                    "-c", "user.email=test@example.test", "commit", "-qm", "fixture"], check=True, env=git_env)
     subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "--detach", str(linked)],
-                   check=True)
+                   check=True, env=git_env)
     monkeypatch.delenv("DEVKIT_STATE_ROOT", raising=False)
     monkeypatch.chdir(tmp_path)
     view = _green_view(number=9)

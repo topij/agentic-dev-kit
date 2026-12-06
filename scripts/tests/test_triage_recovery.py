@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -28,11 +29,16 @@ from triage.recovery import (  # noqa: E402
 )
 from triage.storage import ArtifactStore, observe  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def settings(tmp_path: Path) -> Settings:
     if not (tmp_path / ".git").exists():
-        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"],
+            check=True, env=isolated_git_env(),
+        )
     paths = Paths(tmp_path, tmp_path / "inbox", tmp_path / "archive", tmp_path / "scripts", "state/triage/state_{mode}.json", "state/triage/gate_{mode}.lock", "state/triage/recovery_{mode}_{gate_digest}.json", "state/triage/frozen_{mode}_{date}_{session}.json", tmp_path / "reports", "reports/triage_{mode}_{date}_{session}.md")
     return Settings({}, "0" * 64, paths, "main", "chore/triage-{date}", "default", tmp_path / "draft", tmp_path / "finalize", "engine-backed", "subject", {}, {})
 
@@ -233,10 +239,9 @@ def test_gate_only_recovery_refuses_uncertain_live_owner_without_persisted_chang
 
 
 def _plain_git(cwd: Path, *args: str) -> str:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-        cwd=cwd, env=env, check=True, capture_output=True, text=True,
+        cwd=cwd, env=isolated_git_env(), check=True, capture_output=True, text=True,
     ).stdout.strip()
 
 

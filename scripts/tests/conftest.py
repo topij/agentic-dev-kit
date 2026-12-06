@@ -37,7 +37,9 @@ and should still be caught if they write into the real ``state/``.
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -141,6 +143,47 @@ def _hermetic_state_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 # import: importing an engine here would abort collection in a tree that declined it.
 # `test_panel_prompt.py` pins this copy to the engine's `_SAFE_PATH`.
 SAFE_PATH_PATTERN = r"[A-Za-z0-9._/-]+"
+
+
+# The identity a fixture repository commits under when the caller's own Git
+# configuration is out of reach (#1394).
+GIT_FIXTURE_IDENTITY = {
+    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+}
+
+
+def isolated_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """An environment in which a fixture's Git runs on the fixture alone (#1394).
+
+    Drops every inherited ``GIT_*`` variable: Git exports ``GIT_INDEX_FILE`` to
+    the hooks it runs, so a hook-driven pytest run would otherwise point a
+    fixture's ``git add`` at the caller's index, and an exported ``GIT_DIR``
+    would send every command to the enclosing repository. Reads no global or
+    system configuration, so a developer's ``commit.gpgsign`` cannot prompt or
+    fail a fixture commit and their ``core.hooksPath`` cannot replace the hooks a
+    fixture installs under ``.git/hooks``. Supplies an identity in their place.
+    ``base`` defaults to ``os.environ``.
+    """
+    source = os.environ if base is None else base
+    env = {key: value for key, value in source.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **GIT_FIXTURE_IDENTITY)
+    return env
+
+
+@pytest.fixture
+def isolate_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every Git a test starts, the engine's included, ``isolated_git_env``.
+
+    A module opts in with ``pytestmark = pytest.mark.usefixtures("isolate_git")``.
+    A test can still set a hostile variable afterwards to check that the code
+    under test ignores it; fixture helpers that pass ``isolated_git_env()``
+    explicitly ignore it too.
+    """
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    for key, value in isolated_git_env({}).items():
+        monkeypatch.setenv(key, value)
 
 
 @pytest.fixture
