@@ -374,7 +374,7 @@
         "scripts/kit_doctor.py"
       ],
       "role": "engine",
-      "sha256": "d7ff12252f974832f17233132e7bcd0cb4cafaa6f15f654b904c29eee8ceff74"
+      "sha256": "566912f243416f64a39251f582c0c53ce2fcb090f8b9b133cc8beb2cb7289aa1"
     },
     "scripts/lib/devmodel_config.py": {
       "role": "engine",
@@ -877,7 +877,7 @@
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
-      "sha256": "2db228fa2efb20c1e844275519c2aa2c30ca9436add2da7e8cf6c4cfda4108e8"
+      "sha256": "a50dd11f0139254c4c5b249efe190bbe0a366f6828674569659a0a68e6cee6bc"
     },
     "scripts/tests/test_pr_followup_hook.py": {
       "role": "test",
