@@ -1238,7 +1238,9 @@ def _preflight_command(root: Path, execution_root: Path, base: str, head: str,
     return shlex.join(command)
 
 
-def build(args: argparse.Namespace, *, worker_config: dict | None = None) -> str:
+def build(
+    args: argparse.Namespace, *, worker_config: dict | None = None, trusted_root: Path | None = None
+) -> str:
     # The repo under review is a parameter, not a module constant, so the engine can
     # be pointed at a checkout other than its own — and so its own tests can build a
     # fixture repo rather than depending on this one's history. `kit_doctor.py` takes
@@ -1332,11 +1334,18 @@ def build(args: argparse.Namespace, *, worker_config: dict | None = None) -> str
     if not args.verifier:
         _override("--lens", args.lens)
     config = load_config(root / "config" / "dev-model.yaml")
+    # A launch reviews the candidate under the trusted installation's rules (#1540):
+    # the roster and lens focus come from its config, and the contract and the
+    # narrative preflight section from its doctrine, so a pull request cannot
+    # rewrite the rules its own review runs under. The candidate supplies only the
+    # material under review: its revisions, diff and files.
+    rules_config = config if worker_config is None else worker_config
+    doctrine_path = (root if trusted_root is None else trusted_root) / DOCTRINE
 
     if args.verifier:
-        reports = _lens_reports(args.lens_report, _roster(config))
+        reports = _lens_reports(args.lens_report, _roster(rules_config))
     else:
-        roster = _lens_roster(config, args.lens)
+        roster = _lens_roster(rules_config, args.lens)
 
     head = _require_commit(root, args.head)
     last = None
@@ -1386,7 +1395,7 @@ def build(args: argparse.Namespace, *, worker_config: dict | None = None) -> str
     slug = _repo_slug(_git(root, "config", "--get", "remote.origin.url"))
 
     if args.verifier:
-        section, names = contract(root / DOCTRINE, VERIFIER_CONTRACT_HEADING)
+        section, names = contract(doctrine_path, VERIFIER_CONTRACT_HEADING)
         return render_verifier(
             head=head,
             base=base,
@@ -1396,15 +1405,15 @@ def build(args: argparse.Namespace, *, worker_config: dict | None = None) -> str
             repo_slug=slug,
             reports=reports,
             runtime=o_runtime,
-            compute=verifier_compute(config if worker_config is None else worker_config, o_runtime),
+            compute=verifier_compute(rules_config, o_runtime),
             scratch=o_scratch,
             pr=args.pr,
             base_from_remote=base_from_remote,
         )
 
-    section, names = contract(root / DOCTRINE)
+    section, names = contract(doctrine_path)
 
-    doctrine = (root / DOCTRINE).read_text(encoding="utf-8")
+    doctrine = doctrine_path.read_text(encoding="utf-8")
     heading = re.search(rf"^{re.escape(NARRATIVE_HEADING)}\s*$", doctrine, re.MULTILINE)
     if heading is None:
         raise PromptError("the doctrine is missing its Narrative preflight section")
@@ -1432,7 +1441,7 @@ def build(args: argparse.Namespace, *, worker_config: dict | None = None) -> str
         item_names=names,
         repo_slug=slug,
         branch=branch,
-        compute=lens_compute(config if worker_config is None else worker_config, o_runtime),
+        compute=lens_compute(rules_config, o_runtime),
         runtime=o_runtime,
         scratch=o_scratch,
         pr=args.pr,
@@ -1607,7 +1616,7 @@ def launch_worker(args: argparse.Namespace) -> int:
             command.extend(["-c", f"model_reasoning_effort={json.dumps(value)}"])
         else:
             command.append(f"--{key}={value}")
-    assembled = build(args, worker_config=config)
+    assembled = build(args, worker_config=config, trusted_root=trusted)
     if host_sandbox:
         prompt = (
             "# Cockpit sandboxed host dispatch\n\n"
