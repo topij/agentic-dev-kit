@@ -1483,7 +1483,8 @@ read. Then, in order, and nothing is written until each step before it passed:
    which leaves the committed baseline in place: `not recorded`.
 
 It prints `kept:`, `left absent:`, `recorded:`, and a `stage:` line for each path U6
-stages. When the taken files and the record all equal the committed ones, it prints
+stages: each taken file, each file an earlier interrupted run already copied that
+differs from the commit, and the record. When the taken files and the record all equal the committed ones, it prints
 `unchanged against HEAD` instead of `stage:` lines: U6 stages none of them, and
 commits only U3's config and `AGENTS.md` edits, if there are any. When the committed
 baseline already names the kit and no row needs anything, it prints `nothing to do:`

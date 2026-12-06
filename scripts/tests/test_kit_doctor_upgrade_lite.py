@@ -907,6 +907,50 @@ def test_a_failed_copy_stops_before_the_record(tmp_path: Path, kit_upstream: dic
     assert retried.returncode == 0, retried.stdout + retried.stderr
 
 
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes a read-only directory")
+@pytest.mark.parametrize("interrupted", ["between-copies", "before-the-record"])
+def test_a_retried_apply_stages_what_the_interrupted_one_copied(
+    tmp_path: Path, kit_upstream: dict, kit: Path, interrupted: str
+) -> None:
+    """#1535: a file the interrupted apply copied is the kit's copy on the retry,
+    so it is not taken again. The record still names its new hash, so the retry
+    must print it as `stage:`, or U6 commits that hash over the old bytes."""
+    repo, env = _install(tmp_path, kit_upstream)
+    # One file already committed at the kit's bytes: `unchanged` and equal to HEAD,
+    # so it is no part of the retry's stage list.
+    current = sorted(INSTALLED)[0]
+    (repo / current).write_bytes((kit / INSTALLED[current]).read_bytes())
+    _git(repo, env, "commit", "-qam", "one file already current")
+    # A read-only directory of the last take stops the copies part-way; a read-only
+    # root lets every copy land in its own directory and stops the record's write.
+    takes = [row["path"] for row in _plan(kit, repo, env)["files"] if row["action"] == "take"]
+    assert current not in takes
+    blocked = (repo / takes[-1]).parent if interrupted == "between-copies" else repo
+    blocked.chmod(0o500)
+    try:
+        first = _apply(kit, repo, env)
+    finally:
+        blocked.chmod(0o700)
+    assert first.returncode == 1, first.stdout + first.stderr
+    copied = [line.removeprefix("took: ") for line in first.stdout.splitlines() if line.startswith("took: ")]
+    assert copied, first.stdout  # the interruption came after at least one copy
+
+    retried = _apply(kit, repo, env)
+    assert retried.returncode == 0, retried.stdout + retried.stderr
+    staged = [line.removeprefix("stage: ") for line in retried.stdout.splitlines() if line.startswith("stage: ")]
+    differing = sorted(
+        path for path in INSTALLED if _git(repo, env, "status", "--porcelain", "--", path)
+    )
+    assert set(copied) <= set(differing) and current not in differing
+    assert sorted(staged) == sorted([*differing, "kit-manifest.json"])
+
+    # U6 stages exactly those lines: the commit then holds every recorded file.
+    _git(repo, env, "add", "--", *staged)
+    _git(repo, env, "commit", "-qm", "upgrade")
+    assert _git(repo, env, "status", "--porcelain", "--", *INSTALLED) == ""
+    assert _plan(kit, repo, env)["record"] == "not-owed"
+
+
 def test_takes_a_root_with_a_trailing_slash_under_a_symlinked_ancestor(
     tmp_path: Path, kit_upstream: dict, kit: Path
 ) -> None:

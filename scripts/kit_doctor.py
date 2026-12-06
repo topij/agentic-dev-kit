@@ -5571,8 +5571,16 @@ def _lite_apply(root, kit, config, kit_manifest, head, rows, owed, stops, say) -
         elif r.action == "leave-absent":
             say(f"left absent: {r.path}")
     say(f"recorded: {MANIFEST_NAME} for kit {head[:12]}")
-    changed = _git_run(root, "status", "--porcelain", "--untracked-files=all", "--", *taken, MANIFEST_NAME)
-    if changed.returncode == 0 and not changed.stdout.strip():
+    # A file an earlier, interrupted apply already copied is the kit's copy now, so
+    # it reads `unchanged` and is not taken again. The record names its new hash all
+    # the same, so it is staged when it differs from HEAD, or U6 would commit that
+    # hash over the old bytes (#1535). Its content is the kit's, so staging it takes
+    # no edit of the repository's own.
+    settled = [r.path for r in rows if r.action == "none" and r.state == "unchanged"]
+    changed = _git_run(
+        root, "status", "--porcelain", "-z", "--untracked-files=all", "--", *taken, *settled, MANIFEST_NAME
+    )
+    if changed.returncode == 0 and not changed.stdout.strip("\0"):
         # A take that restored the committed bytes, under a baseline that already
         # named the kit: U5's `recorded in the working tree` cannot appear, and U6
         # has nothing to commit.
@@ -5581,7 +5589,12 @@ def _lite_apply(root, kit, config, kit_manifest, head, rows, owed, stops, say) -
             "nothing of these for U6 to stage; U3's config and AGENTS.md edits still go in its commit"
         )
         return 0
-    for path in [*taken, MANIFEST_NAME]:
+    if changed.returncode == 0:
+        differing = {entry[3:] for entry in changed.stdout.split("\0") if len(entry) > 3}
+        settled = [path for path in settled if path in differing]
+    # When Git cannot say, every settled path is staged: adding a file that equals
+    # HEAD stages nothing.
+    for path in [*taken, *settled, MANIFEST_NAME]:
         say(f"stage: {path}")
     return 0
 
