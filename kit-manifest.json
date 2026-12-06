@@ -757,7 +757,7 @@
     },
     "scripts/tests/conftest.py": {
       "role": "test",
-      "sha256": "3d809d9bc7cfc6888852962aebb598550af17394bad948c3688f5685ae131864"
+      "sha256": "c7714eea81101184b938d6ab2533d4825f561adc3cc6023c5580ce820b9ed4b2"
     },
     "scripts/tests/fixtures/codex_parallel_batch_expected.json": {
       "role": "repo-only",
@@ -817,7 +817,7 @@
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
-      "sha256": "5c2484b6685878ea9f381967245a8b618db93da931bc97a0f60a97a7c1859ba1"
+      "sha256": "3619665a305c861d4c01cf0afbfee958b73c64b44b80b7323586e62e210bf81c"
     },
     "scripts/tests/test_init_sh.py": {
       "role": "test",

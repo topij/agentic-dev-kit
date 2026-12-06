@@ -173,9 +173,14 @@ def isolated_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 @pytest.fixture
 def isolate_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give every Git a test starts, the engine's included, ``isolated_git_env``.
+    """Put ``isolated_git_env`` in the test's ``os.environ``.
 
-    A module opts in with ``pytestmark = pytest.mark.usefixtures("isolate_git")``.
+    Every Git that inherits the process environment then gets it, the engine's
+    included, except the engine calls that pass ``without_git_environment()``
+    (``scripts/lib/triage/model.py``, ``storage.py``, ``recovery.py``): that
+    drops every ``GIT_*`` variable, this fixture's ``GIT_CONFIG_*`` and identity
+    among them, so those calls read the caller's global and system
+    configuration as they would outside a test. They are read-only. A module opts in with ``pytestmark = pytest.mark.usefixtures("isolate_git")``.
     A test can still set a hostile variable afterwards to check that the code
     under test ignores it; fixture helpers that pass ``isolated_git_env()``
     explicitly ignore it too.
