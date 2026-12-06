@@ -769,7 +769,7 @@
     },
     "scripts/tests/fixtures/init-config.json": {
       "role": "test",
-      "sha256": "edc28f7fce039552066aab262e4a9992968a82332be08391f2d586d54537159c"
+      "sha256": "f091b305829780b63f13376336b233452a4d2b3030405bdf1f6b709ddae5a50c"
     },
     "scripts/tests/fixtures/shipped-registrations/claude-settings.json": {
       "role": "test",
