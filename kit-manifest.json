@@ -873,7 +873,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "52a05a05fac9b2c13920bc16613e4c5292c8b708d49018957bad85a8fbf05188"
+      "sha256": "9753b856bf56868099ae33281059ea6afb6d11ef4675497cf1313b3e12901f0c"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",

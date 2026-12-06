@@ -2665,6 +2665,9 @@ def test_scratch_authority_import_cannot_be_shadowed_by_lib(repo, tmp_path, mana
 
 
 def _review_copy_source(repo, tmp_path):
+    # It runs the copied root `Makefile`'s `install-hooks`, so it needs the
+    # kit's own Makefile: an adopter's root Makefile is its own (#1533).
+    require_kit_source()
     require_kit_paths("Makefile", "init.sh")
     for name in ("Makefile", "init.sh"):
         shutil.copyfile(REPO_ROOT / name, repo / name)
@@ -2678,6 +2681,27 @@ def _review_copy_source(repo, tmp_path):
     source = tmp_path / "handed linked tree"
     _git(repo, "worktree", "add", "--detach", str(source), "HEAD")
     return source, hook
+
+
+def test_review_copy_source_skips_on_an_adopter_install(tmp_path, monkeypatch):
+    """#1533: on an adopter's install baseline the root Makefile is the
+    adopter's, so the writable-clone fixture skips instead of running it."""
+    import conftest
+
+    adopter = tmp_path / "adopter"
+    adopter.mkdir()
+    (adopter / "kit-manifest.json").write_text('{"kit_commit": "' + "a" * 40 + '"}', encoding="utf-8")
+    # The adopter's own files at the paths the fixture copies, so only the
+    # source check, not a missing path, can skip it.
+    (adopter / "Makefile").write_text("install-hooks:\n\tchmod +x scripts/hooks/pre-commit\n", encoding="utf-8")
+    (adopter / "init.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(conftest, "REPO_ROOT", adopter)
+    assert conftest.is_install_baseline() and not conftest.looks_like_kit_source()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    with pytest.raises(pytest.skip.Exception):
+        _review_copy_source(repo, tmp_path)
+    assert list(repo.iterdir()) == []
 
 
 def _review_source_snapshot(repo, source, hook):
