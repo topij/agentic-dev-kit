@@ -112,7 +112,7 @@
     },
     "docs/agentic-dev-kit/workflows/parallel.md": {
       "role": "workflow",
-      "sha256": "981c0a66557774465e137d28a48c8b577ddb02667c9ecca44821532f1eadb63e"
+      "sha256": "d607c1f053cad1a2ccd191cc0668dae8b17be492f1edf04e4bcbb0d6296adcad"
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
@@ -274,7 +274,7 @@
     },
     "scripts/lane_usage.py": {
       "role": "engine",
-      "sha256": "609737e52ee52256f1bbf8204061db2cdb88d76be639392102ed91fa12836a8b"
+      "sha256": "26120a25708f4dee40d307fea7717f46f76ea78e990969c3b525d1320b3df878"
     },
     "scripts/launch_lane.py": {
       "role": "engine",
@@ -849,7 +849,7 @@
     },
     "scripts/tests/test_lane_usage.py": {
       "role": "test",
-      "sha256": "38dfd6750a7ca660103ea0e300e8576a50c6deb88af3595383b2bb44da8e6645"
+      "sha256": "42d5f90d4a853f4b1bc8f852b8364f804f94ece2d3b2bae85ebd8a6bf4c19eb4"
     },
     "scripts/tests/test_lite_profile_docs.py": {
       "role": "repo-only",

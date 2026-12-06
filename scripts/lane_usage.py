@@ -28,9 +28,10 @@ shadow price, not an invoice. `total_cost_usd` is shown only where the runtime i
 reported it.
 
 **Best-effort by contract.** It reads, never writes, and a malformed receipt or
-transcript becomes an explicit note on its row. Exit 0 unless `--strict` is passed
-and no lane had any usage; exit 2 when the sessions directory cannot be resolved
-or does not exist, or `--since` is not a date.
+transcript becomes an explicit note on its row, and a directory it cannot list is
+named under `unlisted_dirs`. Exit 0 unless `--strict` is passed and no lane had any
+usage or a directory could not be listed; exit 2 when the sessions directory cannot
+be resolved or does not exist, or `--since` is not a date.
 
 Usage:
     uv run <engine-dir>/lane_usage.py                  # every lane, ranked
@@ -42,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import json
 import math
 import os
@@ -532,11 +534,32 @@ def _with_flat_fields(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _receipts(sessions_dir: Path) -> list[Path]:
+def _receipts(sessions_dir: Path) -> tuple[list[Path], list[dict[str, str]]]:
+    """Every lane's launch receipts, and each directory that could not be listed.
+
+    The lane directories are listed one by one rather than through a wildcard,
+    which skips a directory it cannot list without a word (#1536): the report
+    would then look complete with that lane missing. A listing failure is kept
+    as `{"path", "reason"}`, so an empty result is a scan that found nothing.
+    """
+    receipts: list[Path] = []
+    unlisted: list[dict[str, str]] = []
     try:
-        return sorted(sessions_dir.glob("*/launch-receipt-*.json"))
-    except OSError:
-        return []
+        lanes = sorted(
+            entry.path for entry in os.scandir(sessions_dir)
+            if not entry.name.startswith(".") and entry.is_dir()
+        )
+    except OSError as exc:
+        return [], [{"path": str(sessions_dir), "reason": f"{type(exc).__name__}: {exc.strerror or exc}"}]
+    for lane in lanes:
+        try:
+            receipts.extend(
+                Path(entry.path) for entry in os.scandir(lane)
+                if fnmatch.fnmatchcase(entry.name, "launch-receipt-*.json")
+            )
+        except OSError as exc:
+            unlisted.append({"path": lane, "reason": f"{type(exc).__name__}: {exc.strerror or exc}"})
+    return sorted(receipts), unlisted
 
 
 def _rank_value(row: dict[str, Any], rank_by: str) -> float:
@@ -571,7 +594,8 @@ def build_report(
     since: dt.date | None = None,
     rank_by: str = "result-tokens",
 ) -> dict[str, Any]:
-    rows = [lane_row(path, projects_root) for path in _receipts(sessions_dir)]
+    receipts, unlisted = _receipts(sessions_dir)
+    rows = [lane_row(path, projects_root) for path in receipts]
     if since is not None:
         floor = dt.datetime.combine(since, dt.time(), tzinfo=dt.timezone.utc)
         kept = []
@@ -594,6 +618,9 @@ def build_report(
             for r in rows
             if not _has_usage(r)
         ],
+        # Directories the scan could not list: their lanes are missing from
+        # `lanes`, so the report is incomplete and `--strict` fails.
+        "unlisted_dirs": unlisted,
     }
 
 
@@ -654,7 +681,14 @@ def render_text(report: dict[str, Any]) -> str:
             f"{_format_tokens(row['subagents']):>14}"
         )
     if not report["lanes"]:
-        lines.append("(no launch receipts found)")
+        lines.append(
+            "(no launch receipts found)" if not report["unlisted_dirs"]
+            else "(no launch receipts found in the directories that could be listed)"
+        )
+    if report["unlisted_dirs"]:
+        lines.append("")
+        lines.append("incomplete: these directories could not be listed, so their lanes are missing:")
+        lines.extend(f"  {item['path']}: {item['reason']}" for item in report["unlisted_dirs"])
     if report["lanes_without_usage"]:
         lines.append("")
         lines.append(
@@ -686,7 +720,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rank-by", choices=RANK_KEYS, default="result-tokens")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument(
-        "--strict", action="store_true", help="exit 1 when no lane had usage from either source"
+        "--strict", action="store_true",
+        help="exit 1 when no lane had usage from either source, or a directory could not be listed",
     )
     args = parser.parse_args(argv)
 
@@ -727,7 +762,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.write(render_text(report))
     any_usage = any(_has_usage(r) for r in report["lanes"])
-    return 1 if args.strict and not any_usage else 0
+    return 1 if args.strict and (not any_usage or report["unlisted_dirs"]) else 0
 
 
 if __name__ == "__main__":

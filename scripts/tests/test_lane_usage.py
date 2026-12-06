@@ -305,6 +305,54 @@ def test_cli_json_text_and_strict_exit(tmp_path: Path) -> None:
     assert _run(*common, "--since", "not-a-date").returncode == 2
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list a mode-000 directory")
+def test_a_lane_directory_that_cannot_be_listed_is_reported_and_fails_strict(tmp_path: Path) -> None:
+    """#1536: a wildcard scan skips a directory it cannot list, so the report
+    looked complete and `--strict` passed on the readable lane's usage."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    _lane(sessions, "lane-a", usage=_usage(2, 3))
+    _lane(sessions, "lane-b", usage=_usage(5, 7))
+    hidden = sessions / "lane-b"
+    hidden.chmod(0)
+    try:
+        common = ["--sessions-dir", str(sessions), "--projects-root", str(projects)]
+        strict = _run(*common, "--strict", "--json")
+        assert strict.returncode == 1, strict.stdout
+        report = json.loads(strict.stdout)
+        assert [row["scope"] for row in report["lanes"]] == ["lane-a"]
+        assert [item["path"] for item in report["unlisted_dirs"]] == [str(hidden)]
+        assert "PermissionError" in report["unlisted_dirs"][0]["reason"]
+        text = _run(*common)
+        assert text.returncode == 0, text.stderr
+        assert f"  {hidden}: PermissionError" in text.stdout
+        assert "could not be listed" in text.stdout
+    finally:
+        hidden.chmod(0o755)
+    # Readable again: the scan is complete, and a lane with usage passes.
+    assert _run(*common, "--strict").returncode == 0
+
+
+def test_an_unlistable_sessions_directory_is_not_an_empty_scan(tmp_path: Path, monkeypatch) -> None:
+    """A failure listing the sessions directory itself is reported, not turned
+    into an empty list."""
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    real_scandir = os.scandir
+
+    def refuse(path):
+        if Path(path) == sessions:
+            raise PermissionError(13, "Permission denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(lane_usage.os, "scandir", refuse)
+    report = lane_usage.build_report(sessions, tmp_path / "projects")
+    assert report["lanes"] == []
+    assert report["unlisted_dirs"] == [{"path": str(sessions), "reason": "PermissionError: Permission denied"}]
+    monkeypatch.undo()
+    # The same directory, listable and empty: a scan that found nothing.
+    assert lane_usage.build_report(sessions, tmp_path / "projects")["unlisted_dirs"] == []
+
+
 def test_cli_honours_devkit_sessions_dir(tmp_path: Path) -> None:
     sessions, projects = tmp_path / "sessions", tmp_path / "projects"
     _lane(sessions, "lane-a", usage=_usage(2, 3))
