@@ -556,18 +556,82 @@ def test_repo_root_last_resort_when_neither_marker_exists(tmp_path: Path) -> Non
     assert kitconfig.repo_root(start) == tmp_path
 
 
+def _engine_names_outside_lib(source: str) -> set[str]:
+    """Every script name a non-docstring string literal in `source` carries,
+    other than a `lib/` module's.
+
+    Read through `ast`, so single and double quotes, f-string pieces and a name
+    inside a longer string (`"python x.py --flag"`) all count, and prose in
+    comments and docstrings does not. A name with a `..` component is never
+    exempt, so `lib/../x.py` is flagged; a bare basename is exempt only when
+    `lib/` holds a file of that name.
+
+    What it does not catch: a name assembled at run time (`"x" + ".py"`,
+    `Path(...).with_suffix(".py")`), an engine reached by `import` or
+    `importlib`, and an engine whose file is not `.py` or `.sh`. A test that
+    needs one of those to run an engine has to be caught in review.
+    """
+    import ast
+
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    lib_dir = Path(kitconfig.__file__).parent
+    named = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            continue
+        if id(node) in docstrings:
+            continue
+        for token in node.value.split():
+            name = token.strip("\"'`,;:()[]{}")
+            if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:py|sh)", name):
+                continue
+            parts = name.split("/")
+            if ".." not in parts and (
+                "lib" in parts[:-1] or (len(parts) == 1 and (lib_dir / name).is_file())
+            ):
+                continue
+            named.add(name)
+    return named
+
+
 def test_this_file_runs_no_engine_an_adopter_can_decline():
     """#1545: an adopter installs this file for the config overlay guards. A test
     here that reads or runs another engine turns its suite red once that engine
     is declined, so such a test lives in that engine's own test file instead.
-    Only `lib/` modules, which this file is about, may be named here."""
-    import re
-
+    Only `lib/` modules, which this file is about, may be named here. See
+    `_engine_names_outside_lib` for what the scan does not catch."""
     source = Path(__file__).read_text(encoding="utf-8")
-    # Every quoted `.py` name in this file, however it reaches the path: joined
-    # to ENGINE_DIR directly, or through a loop over a tuple of names.
-    named = set(re.findall(r'"([A-Za-z0-9_./-]+\.py)"', source))
-    assert {name for name in named if "lib/" not in name} == set(), named
+    assert _engine_names_outside_lib(source) == set()
+
+
+def test_the_engine_scan_flags_each_way_a_test_names_an_engine():
+    """The guard above passes on a scan that finds nothing, so this plants each
+    form it claims to catch and checks the scan reports it. The engine name is
+    assembled at run time, the one form the scan cannot see, so this file's own
+    scan does not flag it."""
+    engine = "check_doc_budget" + ".py"
+    planted = {
+        "double quotes": 'ENGINE_DIR / "@E"',
+        "single quotes": "ENGINE_DIR / '@E'",
+        "inside a longer string": 'run(["sh", "-c", "python3 @E --x"])',
+        "f-string piece": 'f"{ENGINE_DIR}/@E"',
+        "lib/ traversal": 'ENGINE_DIR / "lib/../@E"',
+        "shell engine": 'ENGINE_DIR / "@S"',
+    }
+    for form, line in planted.items():
+        source = line.replace("@E", engine).replace("@S", "reconcile_sessions" + ".sh")
+        assert _engine_names_outside_lib(source), form
+    allowed = '"""@E in a docstring is prose."""\n# @E in a comment is prose\n'.replace("@E", engine)
+    allowed += 'ENGINE_DIR / "lib" / "kitconfig.py"\nx = "scripts/devkit/lib/kitconfig.py"\n'
+    assert _engine_names_outside_lib(allowed) == set()
 
 
 # ── Local config overlay ──────────────────────────────────────────────────────
