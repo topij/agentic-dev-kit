@@ -354,13 +354,15 @@ the GitHub CLI controls in #1477 and launcher checks in #1478. Ordinary host lan
 ▶ Next: step 3d's follow-ups. Every site #1508 named now stops its group through
 `lib/subprocess_runner.py`. #1516 added the shared stop and moved `review_eval.py`
 onto it, #1519 moved `launch_lane.py`, and PR #1528 moved `runtime_smoke.py` with an
-explicit claim per registered group (#1517). The pull request from
-`feat/reconcile-group-stop` moved `reconcile_sessions.sh` and pinned
+explicit claim per registered group (#1517). #1531 moved `reconcile_sessions.sh` and pinned
 `review_eval.py`'s group SIGKILL (#1508's comment of 2026-11-26). PR #1528 took the
 runner's carried LOWs except the unprobed `/proc` zombie-leader note, which
-`group_has_live_member`'s docstring records. The process-group half's remainder is
-#1520 (`hidepid` and unreadable `/proc` entries), #1529 and #1530; the Git half's is
-#1526 and #1499. The watcher (`_gh`),
+`group_has_live_member`'s docstring records. The pull request from
+`feat/proc-observer-unknown` has the `/proc` observer report unknown on a `hidepid`
+mount and on an unreadable `stat` (#1520), and confirm an empty answer with a second
+listing (#1529), tested against a stubbed `/proc` only. #1520 stays open for its run on
+a Linux host with `/proc` mounted `hidepid=2`, which a macOS checkout cannot do. The
+process-group half's other remainder is #1530; the Git half's is #1526 and #1499. The watcher (`_gh`),
 `session_cleanup.py`'s `git()`, `sweep_scratch.py`'s Git calls,
 `archive_plan_sessions.py`'s recovery-hint reads, `review_eval.py`'s Git calls and
 `_run_engine`, `kit_doctor.py`'s `_git_run`, and `lib/triage/`'s `git_output`, sweep

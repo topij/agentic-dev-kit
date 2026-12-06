@@ -518,9 +518,9 @@ def _observe(pid: int, timeout: float) -> tuple[bool, bool, str | None]:
     """Wait for the leader's exit, unreaped; then ask whether it left a live member.
 
     Returns (exited, outlived, error). An observer that cannot answer is the row's
-    `error`, not an exception: `GroupObserverUnavailable`, or a raw `OSError` from
-    `os.waitid`, `select.kqueue` or a listing, which the runner does not translate
-    everywhere (#1520).
+    `error`, not an exception: `GroupObserverUnavailable`, or a raw `OSError`, which
+    the runner's observers translate into it (#1520) but its `os.killpg` probe
+    raises as it is.
     """
     try:
         exited = exited_unreaped(pid, timeout)

@@ -250,9 +250,16 @@ def test_the_proc_reader_refuses_the_callers_own_group_or_inits(tmp_path, monkey
 # ------------------------------------------------------------ member readers
 
 
-def _fake_proc(root: Path, rows: dict[int, bytes]) -> Path:
+# What /proc/self/mountinfo says of a /proc mounted with no hidepid option.
+PROC_MOUNT = b"22 26 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n"
+
+
+def _fake_proc(root: Path, rows: dict[int, bytes], mountinfo: bytes | None = PROC_MOUNT) -> Path:
     (root / "self").mkdir(parents=True)
     (root / "self" / "stat").write_bytes(b"1 (self) S 0 1 1")
+    if mountinfo is not None:
+        (root / "self" / "mountinfo").write_bytes(
+            b"26 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n" + mountinfo)
     (root / "sys").mkdir()
     for pid, stat in rows.items():
         (root / str(pid)).mkdir()
@@ -266,10 +273,12 @@ def test_the_proc_reader_counts_live_members_of_the_group_only(tmp_path) -> None
         701: b"701 (a ) S 700 (x) R 700 700 700 0",  # a name holding ") " and spaces
         702: b"702 (dead) X 700 700 700 0",
         703: b"703 (other) S 1 703 703 0",
+        710: b"710 (zombies) Z 1 710 710 0",
     })
-    assert list(sr._proc_live_members(proc, 700)) == [701]
-    assert list(sr._proc_live_members(proc, 703)) == [703]
-    assert list(sr._proc_live_members(proc, 999)) == []
+    assert sr._proc_has_live_member(proc, 700) is True
+    assert sr._proc_has_live_member(proc, 703) is True
+    assert sr._proc_has_live_member(proc, 710) is False
+    assert sr._proc_has_live_member(proc, 999) is False
 
 
 def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, monkeypatch) -> None:
@@ -285,10 +294,226 @@ def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, mo
 
     monkeypatch.setattr(Path, "iterdir", failing)
     with pytest.raises(sr.GroupObserverUnavailable, match="Too many open files"):
-        list(sr._proc_live_members(proc, 700))
+        sr._proc_has_live_member(proc, 700)
     monkeypatch.setattr(sr, "Path", lambda _path: proc)
     with pytest.raises(sr.GroupObserverUnavailable):
         sr.group_has_live_member(700)
+
+
+# A /proc mounted hidepid leaves another owner's process unreadable (1, `noaccess`)
+# or out of the listing (2, `invisible`; 4, `ptraceable`, which hides what the caller
+# cannot ptrace), so nothing read from it shows a group empty (#1520). Older kernels print the number, newer ones the name,
+# and either may sit in the mount's or the superblock's options.
+@pytest.mark.parametrize("line", [
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=2\n",
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=invisible\n",
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=noaccess,gid=4\n",
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=1\n",
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=ptraceable\n",
+    b"22 26 0:21 / /proc rw,relatime,hidepid=2 shared:12 - proc proc rw\n",
+    # Of several mounts on /proc, the line order does not say which one a path
+    # reaches: a mount moved over another keeps its earlier place. So a hidepid line
+    # is refused wherever it is listed.
+    PROC_MOUNT + b"40 26 0:30 / /proc rw,relatime - proc proc rw,hidepid=2\n",
+    b"40 26 0:30 / /proc rw,relatime - proc proc rw,hidepid=2\n" + PROC_MOUNT,
+])
+def test_a_proc_mounted_hidepid_is_unavailable_not_empty(tmp_path, monkeypatch, line) -> None:
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=line)
+    with pytest.raises(sr.GroupObserverUnavailable, match="hidepid"):
+        sr._proc_has_live_member(proc, 700)
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    assert sr.wait_group_empty(700, 0.2) is False
+
+
+@pytest.mark.parametrize("line", [
+    PROC_MOUNT,
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=0\n",
+    b"22 26 0:21 / /proc rw,relatime shared:12 - proc proc rw,hidepid=off,subset=pid\n",
+    # hidepid on a /proc mounted elsewhere says nothing of the one read.
+    PROC_MOUNT + b"41 26 0:31 / /srv/proc rw - proc proc rw,hidepid=2\n",
+])
+def test_a_proc_that_hides_nothing_is_read(tmp_path, line) -> None:
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=line)
+    assert sr._proc_has_live_member(proc, 700) is False
+
+
+@pytest.mark.parametrize("mountinfo", [None, b"", b"26 1 8:1 / /srv rw - ext4 /dev/sda2 rw\n"])
+def test_a_proc_whose_mount_cannot_be_read_is_unavailable(tmp_path, mountinfo) -> None:
+    """No mountinfo, or no line for /proc in it: whether hidepid hides members is unknown."""
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=None)
+    if mountinfo is not None:
+        (proc / "self" / "mountinfo").write_bytes(mountinfo)
+    with pytest.raises(sr.GroupObserverUnavailable):
+        sr._proc_has_live_member(proc, 700)
+
+
+def _stat_reads(monkeypatch, proc: Path, on_read) -> None:
+    """Run ``on_read(pid)`` before each read of ``proc/<pid>/stat``; it may raise."""
+    real = Path.read_bytes
+
+    def reading(self):
+        if self.name == "stat" and self.parent.parent == proc:
+            on_read(int(self.parent.name))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", reading)
+
+
+@pytest.mark.parametrize("error", [
+    PermissionError(errno.EPERM, "Operation not permitted"),
+    PermissionError(errno.EACCES, "Permission denied"),
+    OSError(errno.EMFILE, "Too many open files"),
+    OSError(errno.EIO, "Input/output error"),
+])
+def test_an_unreadable_stat_is_unknown_not_a_dead_process(tmp_path, monkeypatch, error) -> None:
+    """Only ENOENT or ESRCH says an entry exited; any other failed read could hide a
+    live member, so the answer is unknown (#1520)."""
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        701: b"701 (member) S 700 700 700 0",
+    })
+
+    def refuse(pid: int) -> None:
+        if pid == 701:
+            raise error
+
+    _stat_reads(monkeypatch, proc, refuse)
+    with pytest.raises(sr.GroupObserverUnavailable, match="701"):
+        sr._proc_has_live_member(proc, 700)
+
+
+def test_a_live_member_answers_even_beside_an_unreadable_entry(tmp_path, monkeypatch) -> None:
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        701: b"701 (hidden) S 700 700 700 0",
+        702: b"702 (member) S 700 700 700 0",
+    })
+
+    def refuse(pid: int) -> None:
+        if pid == 701:
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+    _stat_reads(monkeypatch, proc, refuse)
+    assert sr._proc_has_live_member(proc, 700) is True
+
+
+# The last case has fields enough but no ')': counted from a missing one, its third
+# field would be read as the group.
+@pytest.mark.parametrize("stat", [b"", b"701 (truncated", b"701 (short) S", b"701 (x S 700 700 700 0"])
+def test_a_stat_that_cannot_be_parsed_is_unknown(tmp_path, stat) -> None:
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0", 701: stat})
+    with pytest.raises(sr.GroupObserverUnavailable, match="701"):
+        sr._proc_has_live_member(proc, 700)
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError])
+def test_an_entry_that_exited_during_the_scan_is_not_live(tmp_path, monkeypatch, error) -> None:
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        701: b"701 (member) S 700 700 700 0",
+    })
+
+    def exit_701(pid: int) -> None:
+        if pid == 701:
+            for path in sorted((proc / "701").iterdir()):
+                path.unlink()
+            (proc / "701").rmdir()
+            raise error(errno.ENOENT if error is FileNotFoundError else errno.ESRCH, "gone")
+
+    _stat_reads(monkeypatch, proc, exit_701)
+    assert sr._proc_has_live_member(proc, 700) is False
+
+
+def _fork_then_exit_during_scan(monkeypatch, proc: Path) -> None:
+    """Member 701 forks 702 after the listing is taken, then exits before its own
+    stat is read: the scan that listed the group sees neither (#1529)."""
+    forked = []
+
+    def fork_and_exit(pid: int) -> None:
+        if pid == 701 and not forked:
+            forked.append(702)
+            (proc / "702").mkdir()
+            (proc / "702" / "stat").write_bytes(b"702 (child) S 701 700 700 0")
+            (proc / "701" / "stat").unlink()
+            (proc / "701").rmdir()
+            raise FileNotFoundError(errno.ENOENT, "gone")
+
+    _stat_reads(monkeypatch, proc, fork_and_exit)
+
+
+def test_a_member_forked_during_the_scan_is_found(tmp_path, monkeypatch) -> None:
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        701: b"701 (member) S 700 700 700 0",
+    })
+    _fork_then_exit_during_scan(monkeypatch, proc)
+    assert sr._proc_has_live_member(proc, 700) is True
+
+
+def _recorded_killpg(monkeypatch) -> list[int]:
+    sent: list[int] = []
+    monkeypatch.setattr(os, "killpg", lambda _pgid, signum: sent.append(signum))
+    return sent
+
+
+def test_a_member_forked_during_the_scan_does_not_end_the_stop_early(tmp_path, monkeypatch) -> None:
+    """The stop reaches SIGKILL, and does not claim the group stopped, while the forked
+    member runs (#1529)."""
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        701: b"701 (member) S 700 700 700 0",
+    })
+    _fork_then_exit_during_scan(monkeypatch, proc)
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    sent = _recorded_killpg(monkeypatch)
+    assert sr.stop_group(700, grace=0.2) == sr.GroupStop(stopped=False)
+    assert sent == [signal.SIGTERM, signal.SIGKILL]
+
+
+def test_a_group_confirmed_empty_ends_the_stop_after_sigterm(tmp_path, monkeypatch) -> None:
+    proc = _fake_proc(tmp_path / "proc", {
+        700: b"700 (leader) Z 1 700 700 0",
+        800: b"800 (other) S 1 800 800 0",
+    })
+    monkeypatch.setattr(sr, "Path", lambda _path: proc)
+    sent = _recorded_killpg(monkeypatch)
+    assert sr.stop_group(700, grace=5) == sr.GroupStop(stopped=True)
+    assert sent == [signal.SIGTERM]
+
+
+def test_a_listing_that_never_settles_is_unavailable(tmp_path, monkeypatch) -> None:
+    """A new pid in every listing never confirms an empty answer; past the bound the
+    observer says it cannot answer rather than call the group empty."""
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"})
+    real_iterdir = Path.iterdir
+    spawned = iter(range(5000, 6000))
+
+    def growing(self):
+        if self == proc:
+            pid = next(spawned)
+            (proc / str(pid)).mkdir()
+            (proc / str(pid) / "stat").write_bytes(f"{pid} (busy) S 1 {pid} {pid} 0".encode())
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", growing)
+    with pytest.raises(sr.GroupObserverUnavailable, match="settle"):
+        sr._proc_has_live_member(proc, 700)
+
+
+def test_a_listing_with_unrelated_churn_that_settles_answers(tmp_path, monkeypatch) -> None:
+    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"})
+    real_iterdir = Path.iterdir
+    spawned = iter([5000, 5001])
+
+    def churning(self):
+        pid = next(spawned, None) if self == proc else None
+        if pid is not None:
+            (proc / str(pid)).mkdir()
+            (proc / str(pid) / "stat").write_bytes(f"{pid} (busy) S 1 {pid} {pid} 0".encode())
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", churning)
+    assert sr._proc_has_live_member(proc, 700) is False
 
 
 def _ps_listing(monkeypatch, stdout: str, returncode: int = 0) -> None:
@@ -346,6 +571,37 @@ def test_a_kqueue_error_event_is_an_exit_only_when_it_says_no_such_process(monke
     else:
         with pytest.raises(outcome):
             sr.exited_unreaped(os.getpid(), 1)
+
+
+@pytest.mark.skipif(not hasattr(os, "waitid"), reason="no waitid here")
+def test_a_waitid_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch) -> None:
+    """``os.waitid`` on a pid that is not this process's child raises ECHILD (#1520)."""
+    def failing(*_args):
+        raise ChildProcessError(errno.ECHILD, "No child processes")
+
+    monkeypatch.setattr(os, "waitid", failing)
+    with pytest.raises(sr.GroupObserverUnavailable, match="No child processes"):
+        sr.exited_unreaped(4242, 1)
+
+
+@pytest.mark.skipif(not hasattr(select, "kqueue"), reason="no kqueue here")
+@pytest.mark.parametrize("where", ["kqueue", "control"])
+def test_a_kqueue_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch, where) -> None:
+    class Queue:
+        def __init__(self):
+            if where == "kqueue":
+                raise OSError(errno.EMFILE, "Too many open files")
+
+        def control(self, changes, max_events, timeout):
+            raise OSError(errno.ENOMEM, "Cannot allocate memory")
+
+        def close(self):
+            pass
+
+    monkeypatch.delattr(os, "waitid", raising=False)
+    monkeypatch.setattr(select, "kqueue", Queue)
+    with pytest.raises(sr.GroupObserverUnavailable, match="Too many open files|Cannot allocate memory"):
+        sr.exited_unreaped(os.getpid(), 1)
 
 
 # ------------------------------------------------------------ the one killpg
