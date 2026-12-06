@@ -411,6 +411,7 @@ KIT_OWNED: tuple[tuple[str, str], ...] = (
     # so an adopter who does not vendor tests gets `declined`, not a silent gap.
     ("scripts/tests/_repo_layout.py", "test"),
     ("scripts/tests/conftest.py", "test"),
+    ("scripts/tests/test_check_doc_budget.py", "test"),
     ("scripts/tests/test_check_memory_budget.py", "test"),
     ("scripts/tests/test_ci_workflow.py", "test"),
     ("scripts/tests/test_lane_launcher.py", "test"),

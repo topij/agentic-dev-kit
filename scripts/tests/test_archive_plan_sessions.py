@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from types import ModuleType
@@ -151,3 +152,54 @@ def test_a_path_holding_a_carriage_return_gives_the_fallback(tmp_path: Path) -> 
 
 def test_the_recovery_hint_bound_is_five_seconds() -> None:
     assert _load_archive().GIT_TIMEOUT == 5
+
+
+def test_archive_plan_sessions_reports_a_missing_config_instead_of_crashing(tmp_path: Path) -> None:
+    """The config-resolution handler must report, not raise.
+
+    Lives with its engine, not in `test_kitconfig.py`, so an adopter that
+    declines `archive_plan_sessions.py` drops it with the engine (#1545).
+
+    `archive_plan_sessions.py` listed `yaml.YAMLError` in this handler's `except`
+    tuple with no `yaml` import. Python evaluates that tuple only when an
+    exception actually arrives, so EVERY failure on this path raised
+    `NameError: name 'yaml' is not defined` from inside the handler written to
+    report the error cleanly — masking the real cause. Found by the ruff pass
+    added alongside this test (F821); nothing in the suite covered it.
+
+    Run from a copied tree with no `config/dev-model.yaml`: the script resolves
+    its root at import time, so an in-place run would find the kit's own config
+    and never reach the handler.
+    """
+    (tmp_path / "scripts" / "lib").mkdir(parents=True)
+    (tmp_path / ".git").mkdir()
+    # Every module the engine imports at load time. `atomic_write` joined this
+    # list with #164 — omit it and the copied tree tracebacks on the import
+    # rather than reaching the handler under test, which is a false pass waiting
+    # to become a false failure.
+    #
+    # SOURCE is engine-relative, DESTINATION is not, and the asymmetry is the
+    # point (#134): the synthetic tree is built at `scripts/` on purpose — it
+    # stands in for an adopter on the kit's default layout — while the bytes are
+    # read from wherever THIS repo keeps its engines. Reading the source at
+    # `REPO_ROOT / "scripts" / …` conflated the two and broke under
+    # `paths.engines: scripts/devkit`.
+    for rel in (
+        "archive_plan_sessions.py",
+        "lib/kitconfig.py",
+        "lib/atomic_write.py",
+        "lib/subprocess_runner.py",
+    ):
+        (tmp_path / "scripts" / rel).write_bytes((ENGINE_DIR / rel).read_bytes())
+
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(tmp_path / "scripts" / "archive_plan_sessions.py"), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert "NameError" not in result.stderr, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert result.returncode == 2, f"rc={result.returncode}\n{result.stderr}"
+    assert "could not resolve configured handoff paths" in result.stderr

@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "1e673a9e701cfc4c09cac38df30664ddd8b90bd4821fdd0a9393d7fdc8fb3984"
+      "sha256": "ff3ab8bc6b3abb39a24b94c510e6c006b6ee76d1d84ead20820617b4a398ac04"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -801,7 +801,11 @@
     },
     "scripts/tests/test_archive_plan_sessions.py": {
       "role": "test",
-      "sha256": "526722f49ac307e58f49488a4d19d163c02a959262a718b0f975885f7952826b"
+      "sha256": "914f1226ec61eee047c9715639b8501893d6ed7386b2e611201f5e9ce48fd6a3"
+    },
+    "scripts/tests/test_check_doc_budget.py": {
+      "role": "test",
+      "sha256": "543a69e45f849fe7ce12660fc7dcda117ea359ac4a8f3ea69dedb646f34dcbf8"
     },
     "scripts/tests/test_check_memory_budget.py": {
       "role": "test",
@@ -841,7 +845,7 @@
     },
     "scripts/tests/test_kitconfig.py": {
       "role": "test",
-      "sha256": "b1ccde09e724a4f473c301bcf8c79cfaadc9907bf3f604f1d7c5ef6e946a6010"
+      "sha256": "ea66180b00369b60e34221731c01c1b8cafd9b3646833ccbfcffcf3511dd9125"
     },
     "scripts/tests/test_lane_launcher.py": {
       "role": "test",
