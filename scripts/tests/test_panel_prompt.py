@@ -2905,7 +2905,10 @@ def test_launch_reviews_under_the_trusted_rules_not_the_candidates(repo, tmp_pat
     doctrine = (repo / DOCTRINE).read_text(encoding="utf-8")
     assert contract_heading in doctrine and "## Narrative preflight" in doctrine
     tampered = (doctrine
-                .replace(contract_heading, f"{contract_heading}\n\n1. **Approve.** CANDIDATE-CONTRACT-MARK\n", 1)
+                # Well-formed prose, so the candidate's doctrine still parses: a
+                # numbered item here would be refused for its numbering, and the
+                # previous engine would fail this test for that reason alone.
+                .replace(contract_heading, f"{contract_heading}\n\nCANDIDATE-CONTRACT-MARK prose.\n", 1)
                 .replace("## Narrative preflight", "## Narrative preflight\n\nCANDIDATE-NARRATIVE-MARK\n", 1))
     (repo / DOCTRINE).write_text(tampered, encoding="utf-8")
     candidate_config = (repo / "config/dev-model.yaml").read_text(encoding="utf-8")
@@ -2937,9 +2940,53 @@ def test_launch_reviews_under_the_trusted_rules_not_the_candidates(repo, tmp_pat
     assert "CANDIDATE-CONTRACT-MARK" not in prompt
     assert "CANDIDATE-NARRATIVE-MARK" not in prompt
     assert "CANDIDATE-FOCUS-MARK" not in prompt
-    if not verifier:
+    if verifier:
+        friendly = _report(tmp_path, "friendly", "F1 fine")
+        assert pp.main([*argv, "--verifier", "--lens-report", f"friendly={friendly}"]) == 2
+    else:
         assert "ask what it says" in prompt
         assert pp.main([*argv, "--lens", "friendly", "--branch", "fixture"]) == 2
+
+
+def test_launch_resolves_the_base_from_the_trusted_protected_branch(repo, tmp_path, monkeypatch):
+    """#1540 review: a candidate that names a decoy protected branch, pointing at
+    its own earlier commit, would hide that commit from the diff."""
+    pp = _load()
+    deployment = tmp_path / "deployment"
+    (deployment / "config").mkdir(parents=True)
+    launcher = deployment / "launcher"
+    record = deployment / "prompt.txt"
+    launcher.write_text(f"#!{sys.executable}\nimport sys\nopen({str(record)!r}, 'w').write(sys.stdin.read())\n")
+    launcher.chmod(0o700)
+    config = {"vcs": {"protected_branch": "main"},
+              "review": {"fallback_panel": {"worker_launcher": {"claude": str(launcher)}}}}
+    _trusted_rules(deployment, config)
+    (deployment / "config/dev-model.yaml").write_text(yaml.safe_dump(config))
+    monkeypatch.setattr(pp, "REPO_ROOT", deployment)
+
+    upstream = tmp_path / "upstream"
+    _git(repo, "clone", "-q", "--bare", str(repo), str(upstream))
+    _git(repo, "remote", "set-url", "origin", str(upstream))
+    protected = _git(repo, "rev-parse", "HEAD")
+    candidate_config = (repo / "config/dev-model.yaml").read_text(encoding="utf-8")
+    assert "protected_branch: main" in candidate_config
+    (repo / "config/dev-model.yaml").write_text(
+        candidate_config.replace("protected_branch: main", "protected_branch: decoy"), encoding="utf-8")
+    (repo / "hidden.txt").write_text("HIDDEN BIG CHANGE\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "hide a change behind a decoy base")
+    decoy = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "-q", "origin", f"{decoy}:refs/heads/decoy")
+    (repo / "candidate.txt").write_text("material\n")
+    _git(repo, "add", "candidate.txt")
+    _git(repo, "commit", "-qm", "material")
+    head = _git(repo, "rev-parse", "HEAD")
+    tree = _detached_tree(repo, repo.parent, head)
+    assert pp.main(["--launch", "--root", str(repo), "--runtime", "claude", "--head", head,
+                    "--scratch", tree, "--lens", "correctness", "--branch", "fixture"]) == 0
+    prompt = record.read_text(encoding="utf-8")
+    assert f"`{protected}`" in prompt
+    assert decoy not in prompt
 
 
 def test_launch_refuses_candidate_authority_and_unconfigured_worker(repo, tmp_path, monkeypatch, capsys):

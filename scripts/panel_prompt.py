@@ -1337,8 +1337,11 @@ def build(
     # A launch reviews the candidate under the trusted installation's rules (#1540):
     # the roster and lens focus come from its config, and the contract and the
     # narrative preflight section from its doctrine, so a pull request cannot
-    # rewrite the rules its own review runs under. The candidate supplies only the
-    # material under review: its revisions, diff and files.
+    # rewrite the rules its own review runs under. The protected branch the base
+    # is resolved from is trusted too, so a candidate cannot move the base and
+    # hide commits from the diff. Two inputs still come from the candidate: the
+    # scratch settings that validate `--scratch`, and the narrative preflight
+    # checker, pinned at `--preflight-rev` (default: the head under review).
     rules_config = config if worker_config is None else worker_config
     doctrine_path = (root if trusted_root is None else trusted_root) / DOCTRINE
 
@@ -1375,7 +1378,7 @@ def build(
     except (sweep_scratch.ConfigError, OSError, ValueError) as exc:
         raise PromptError(f"--scratch {o_scratch}: {exc}; allocate a fresh review round under scratch.roots for {head}") from exc
     branch = None if args.verifier else resolve_branch(root, o_branch, head)
-    base_branch = o_base_branch or get(config, "vcs.protected_branch", "main")
+    base_branch = o_base_branch or get(rules_config, "vcs.protected_branch", "main")
     # These two must agree, or the provenance label describes the wrong path.
     base_from_remote = o_base is None
     base = o_base if o_base is not None else resolve_base(root, base_branch)

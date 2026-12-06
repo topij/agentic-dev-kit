@@ -786,9 +786,11 @@ independent checkout of the protected base at its resolved SHA. Use the absolute
 path to that trusted installation from outside the candidate checkout. The worker
 must be unable to change it. For a kit-run review, run the trusted installation's
 `panel_prompt.py --launch --root <review-checkout>` with the usual lens or verifier
-arguments. The lens roster and focus, the contracts and the narrative preflight
-section come from the trusted installation; the review checkout supplies only the
-material under review. Prompt-only output remains available for inspection. The trusted
+arguments. The lens roster and focus, the contracts, the narrative preflight
+section and the protected branch the base is resolved from come from the trusted
+installation. Two inputs still come from the review checkout: the scratch settings
+that validate `--scratch`, and the narrative preflight checker, which assembly pins
+at the candidate's committed revision unless `--preflight-rev` names another. Prompt-only output remains available for inspection. The trusted
 installation's tracked `review.fallback_panel.worker_launcher.<runtime>` must
 name an absolute executable. Missing configuration refuses dispatch unless the
 trusted Claude host route above was selected. Install this
