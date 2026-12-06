@@ -1488,7 +1488,9 @@ differs from the commit, and the record. When the taken files and the record all
 `unchanged against HEAD` instead of `stage:` lines: U6 stages none of them, and
 commits only U3's config and `AGENTS.md` edits, if there are any. When the committed
 baseline already names the kit and no row needs anything, it prints `nothing to do:`
-and writes nothing. Every run starts from the committed baseline, so after any refusal
+and writes nothing. If a file an earlier interrupted run copied still differs from the
+commit, it prints `nothing to record:` and a `stage:` line for each such file instead,
+and writes nothing either. Every run starts from the committed baseline, so after any refusal
 settle it with the operator and run the same command again. Never remove a symlink, a
 directory or a command yourself. Then make the config changes and section edits U3
 approved by hand. U5 verifies all of it.
@@ -1502,7 +1504,7 @@ pins that commit in place of U2's freshness check, so a kit origin that moved si
 is named in a `note:` rather than refused. It repeats the write-target check on the
 checkout U6 commits in, and must exit 0 and print
 `record: recorded in the working tree`, or `record: not owed` after a U4 that printed
-`unchanged against HEAD` or `nothing to do:`. Its rows still read the committed
+`unchanged against HEAD`, `nothing to do:` or `nothing to record:`. Its rows still read the committed
 baseline, so a row U4 settled with `--leave-absent` still reads `decide` until U6
 commits.
 

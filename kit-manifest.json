@@ -167,7 +167,7 @@
     },
     "docs/agentic-dev-kit/workflows/upgrade.md": {
       "role": "workflow",
-      "sha256": "30ec089c7c7e11a61e3bc235046098bcbd91b8e3ed55367f00be1450764dcfaa"
+      "sha256": "0ad51ae649fb898ee48762b6e6dcd80b4d194ab324b7dde611ed982cbdb87d28"
     },
     "docs/agentic-dev-kit/workflows/wrap-up.md": {
       "role": "workflow",
@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "b3a856e5725583f3940c814c2c723b178072ba779c7f451c135b7b797de32282"
+      "sha256": "d68e743e3a97932b21318cbf4dbff4c684c11baae5d80fce4f9c03aeea2fd160"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -833,7 +833,7 @@
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",
-      "sha256": "67ab423f4e937629182dc211e79c32bb62f02973d9c669da7993f447232ddcfc"
+      "sha256": "8eff84c4756e8f015124bdd56b9c449deb8c644aed9dca637c27b22781872331"
     },
     "scripts/tests/test_kit_repo_only.py": {
       "role": "test",

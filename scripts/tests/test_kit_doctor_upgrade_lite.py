@@ -951,6 +951,100 @@ def test_a_retried_apply_stages_what_the_interrupted_one_copied(
     assert _plan(kit, repo, env)["record"] == "not-owed"
 
 
+def _stage_lines(done: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line.removeprefix("stage: ") for line in done.stdout.splitlines() if line.startswith("stage: ")]
+
+
+def _upgraded(tmp_path: Path, kit_upstream: dict, kit: Path) -> tuple[Path, dict[str, str]]:
+    """An adopter whose committed baseline already names the kit head."""
+    repo, env = _install(tmp_path, kit_upstream)
+    assert _apply(kit, repo, env).returncode == 0
+    _git(repo, env, "add", "-A")
+    _git(repo, env, "commit", "-qm", "upgrade")
+    assert _plan(kit, repo, env)["record"] == "not-owed"
+    return repo, env
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes a read-only directory")
+def test_a_retry_under_a_current_baseline_stages_what_the_interrupted_one_copied(
+    tmp_path: Path, kit_upstream: dict, kit: Path
+) -> None:
+    """Adversarial, PR 1551 F1: the baseline already names the kit, so the retry
+    owes no record and takes nothing. The file the interrupted `--take` copied
+    still differs from HEAD: the retry must print it as `stage:`, not `nothing to
+    do:`, or U6 removes the worktree with the copy never committed."""
+    repo, env = _upgraded(tmp_path, kit_upstream, kit)
+    edited = DOCS[0]
+    (repo / edited).write_text("Our own line.\n", encoding="utf-8")
+    _git(repo, env, "commit", "-qam", "edit one lite file")
+    # A read-only root lets the copy land in its own directory and stops the record.
+    repo.chmod(0o500)
+    try:
+        first = _apply(kit, repo, env, "--take", edited)
+    finally:
+        repo.chmod(0o700)
+    assert first.returncode == 1, first.stdout + first.stderr
+    assert _has_line(first, f"took: {edited}") and "stopped: cannot write" in first.stdout
+
+    retried = _apply(kit, repo, env)
+    assert retried.returncode == 0, retried.stdout + retried.stderr
+    assert not _has_line(retried, "nothing to do:"), retried.stdout
+    assert _has_line(retried, "nothing to record:"), retried.stdout
+    assert _stage_lines(retried) == [edited]
+    pinned = _pinned(kit, repo, env)  # U5, as upgrade.md says it reads after `nothing to record:`
+    assert pinned.returncode == 0 and _has_line(pinned, "record: not owed"), pinned.stdout
+
+    _git(repo, env, "add", "--", *_stage_lines(retried))
+    _git(repo, env, "commit", "-qm", "upgrade")
+    assert _git(repo, env, "status", "--porcelain", "--", *INSTALLED) == ""
+    assert (repo / edited).read_bytes() == (kit / INSTALLED[edited]).read_bytes()
+
+
+def test_a_file_left_absent_is_not_staged_by_a_later_apply(
+    tmp_path: Path, kit_upstream: dict, kit: Path
+) -> None:
+    """Only `unchanged` files, the kit's copy on disk, are staged as an earlier
+    run's copies: a skill left absent whose deletion is not committed is not one
+    (adversarial, PR 1551 F3)."""
+    repo, env = _upgraded(tmp_path, kit_upstream, kit)
+    skill = SKILLS[0]
+    (repo / skill).unlink()
+    left = _apply(kit, repo, env, "--leave-absent", skill)
+    assert left.returncode == 0, left.stdout + left.stderr
+    _git(repo, env, "add", "--", *_stage_lines(left))
+    _git(repo, env, "commit", "-qm", "leave one absent")
+
+    again = _apply(kit, repo, env)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _has_line(again, "nothing to do:"), again.stdout
+    assert _stage_lines(again) == []
+
+
+def test_when_git_cannot_say_what_differs_every_settled_file_is_staged(
+    tmp_path: Path, kit_upstream: dict, kit: Path
+) -> None:
+    """Adversarial, PR 1551 F2: a `git status` that fails leaves the settled files
+    staged, not dropped. Adding a file equal to HEAD stages nothing."""
+    repo, env = _install(tmp_path, kit_upstream)
+    current = sorted(INSTALLED)[0]
+    (repo / current).write_bytes((kit / INSTALLED[current]).read_bytes())
+    _git(repo, env, "commit", "-qam", "one file already current")
+    takes = [row["path"] for row in _plan(kit, repo, env)["files"] if row["action"] == "take"]
+    real = shutil.which("git", path=env.get("PATH"))
+    assert real
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "git").write_text(
+        '#!/bin/sh\ncase " $* " in *" status --porcelain -z "*) exit 128 ;; esac\n'
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    (shim / "git").chmod(0o755)
+    done = _apply(kit, repo, {**env, "PATH": f"{shim}{os.pathsep}{env.get('PATH', '')}"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sorted(_stage_lines(done)) == sorted([*takes, current, "kit-manifest.json"])
+
+
 def test_takes_a_root_with_a_trailing_slash_under_a_symlinked_ancestor(
     tmp_path: Path, kit_upstream: dict, kit: Path
 ) -> None:
@@ -1645,6 +1739,7 @@ def test_every_flag_the_lite_section_names_is_one_the_engine_takes(tmp_path: Pat
         "intact for this adoption — lite install",
         "as L5 expects",
         "nothing to do:",
+        "nothing to record:",
         "unchanged against HEAD",
     ],
 )
