@@ -68,6 +68,8 @@ from .providers import (
 )
 from .recovery import (
     MERGED_SWEEP_ACTION,
+    _git_bytes,
+    _GitUnanswered,
     capture_state_present,
     completed_phase,
     gate_only_plan,
@@ -793,6 +795,53 @@ def _require_writable_directory(directory: Path) -> None:
         raise TriageError(f"report directory is not writable: {directory}")
 
 
+def _require_candidates_on_protected_head(
+    settings: Settings, identity: dict[str, Any], candidates: list[Candidate]
+) -> None:
+    """Refuse a restart whose inbox holds a block the protected head's inbox lacks (#1539).
+
+    A safe-restart receipt proves the previous run's sweep landed on the protected
+    branch, not that the invoking checkout has it. The draft parses this
+    checkout's inbox, so a checkout still behind that sweep would draft, and
+    file, the blocks it already filed. Compared by block digest, as a subset: a
+    checkout whose blocks are all still in the head's inbox drafts as before,
+    however far behind it is. The check runs before anything is reserved, so a
+    refusal leaves the gate and the receipt as they were.
+
+    Only a restart takes it. Every other draft also parses this checkout's inbox
+    against a recorded protected head, and drafting uncommitted entries is a
+    flow that completes on a route with no forge sweep, so it stays open there:
+    on the forge route finalize refuses a filed or archived block the head's
+    inbox lacks, after the tracker creates. It reads the head recorded in
+    `identity`, the local `refs/remotes/origin/<protected>`, without fetching,
+    which is the ref the restart's sweep proof read.
+    """
+    if not candidates:
+        return
+    head = identity["protected_branch_head"]
+    try:
+        on_head_raw = _git_bytes(settings, head, settings.paths.friction_log)
+    except _GitUnanswered as exc:
+        raise TriageError(
+            f"cannot read the friction log at the protected branch head {head}: {exc}",
+            outcome="operator-held",
+        ) from exc
+    if on_head_raw is None:
+        raise TriageError(
+            f"the friction log is absent at the protected branch head {head}",
+            outcome="operator-held",
+        )
+    on_head = {candidate.digest for candidate in parse(on_head_raw)}
+    missing = [candidate.candidate_id for candidate in candidates if candidate.digest not in on_head]
+    if missing:
+        raise TriageError(
+            f"the friction log here holds {len(missing)} block(s) the protected branch head "
+            f"{head} does not ({', '.join(missing)}): update this checkout to the protected "
+            "branch, or merge the blocks first, then rerun",
+            outcome="operator-held",
+        )
+
+
 def _new_draft(
     settings: Settings,
     store: ArtifactStore,
@@ -815,6 +864,8 @@ def _new_draft(
         if not isinstance(target, str) or not target:
             raise TriageError("scheduled draft requires a configured notification target before reservation")
     identity = new_run_identity(settings, store.mode)
+    if restart_receipt is not None:
+        _require_candidates_on_protected_head(settings, identity, candidates)
     day = today_string()
     frozen_path = store.frozen_path(session=identity["session"], day=day)
     report_path = store.report_path(session=identity["session"], day=day, root=identity["repository_identity"]["root"])

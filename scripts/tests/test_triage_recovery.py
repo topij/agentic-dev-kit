@@ -483,3 +483,36 @@ def test_a_candidate_read_git_gives_no_answer_to_finds_no_sweep(
     monkeypatch.setattr(recovery, "run_bytes", show)
     expected = second if failure == "exit-128" else None
     assert recovery._find_sweep_commit(settings, parsed) == expected
+
+
+@pytest.mark.parametrize("case", ["absent-at-head", "git-unanswered", "no-candidates"])
+def test_the_restart_inbox_guard_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    """#1539: a head whose friction log cannot be read refuses the restart, each with
+    its own reason, and an inbox with no candidates asks Git nothing."""
+    from triage import engine
+    from triage.inbox import parse
+
+    current = settings(tmp_path)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "--allow-empty", "-m", "head"], check=True, env=env)
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+    identity = {"protected_branch_head": head}
+    candidates = parse(b"# Log\n\n## 2026-01-02\n\n- **Block.** details.\n")
+    assert candidates
+    if case == "git-unanswered":
+        def unanswered(*_args):
+            raise engine._GitUnanswered("git timed out")
+        monkeypatch.setattr(engine, "_git_bytes", unanswered)
+    elif case == "no-candidates":
+        def asked(*_args):
+            raise AssertionError("no candidates must not read Git")
+        monkeypatch.setattr(engine, "_git_bytes", asked)
+        engine._require_candidates_on_protected_head(current, identity, [])
+        return
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, identity, candidates)
+    assert raised.value.outcome == "operator-held"
+    expected = "absent at the protected branch head" if case == "absent-at-head" else "cannot read the friction log"
+    assert expected in str(raised.value)

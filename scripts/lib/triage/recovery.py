@@ -601,12 +601,12 @@ class _GitUnanswered(Exception):
     """Git timed out or could not start, so it said nothing about the file."""
 
 
-def _git_read(settings: Settings, revision: str, path: Path) -> str | None:
-    """The file's text at `revision`, or None when Git gives no UTF-8 text for it.
+def _git_bytes(settings: Settings, revision: str, path: Path) -> bytes | None:
+    """The file's exact bytes at `revision`, or None when Git reports it missing.
 
     A non-zero exit, which is how `git show` reports a path missing at that
-    revision, and output that is not UTF-8 both answer None. A timeout or a Git
-    that cannot start raises `_GitUnanswered`, because Git gave no answer at all.
+    revision, answers None. A timeout or a Git that cannot start raises
+    `_GitUnanswered`, because Git gave no answer at all.
     """
     rel = path.relative_to(settings.paths.repo).as_posix()
     try:
@@ -614,10 +614,16 @@ def _git_read(settings: Settings, revision: str, path: Path) -> str | None:
                            cwd=None, timeout=GIT_TIMEOUT, env=without_git_environment())
     except CommandError as exc:
         raise _GitUnanswered(str(exc)) from exc
-    if result.returncode:
+    return None if result.returncode else result.stdout
+
+
+def _git_read(settings: Settings, revision: str, path: Path) -> str | None:
+    """`_git_bytes` as UTF-8 text, with output that is not UTF-8 also answering None."""
+    data = _git_bytes(settings, revision, path)
+    if data is None:
         return None
     try:
-        return result.stdout.decode("utf-8")
+        return data.decode("utf-8")
     except UnicodeDecodeError:
         return None
 
@@ -658,7 +664,10 @@ def _sweep_landed(settings: Settings, parsed: dict[str, Any], merge_commit: Any)
     them. Everything is therefore read from git: the recorded merge commit must
     be reachable from the protected ref and be the sweep itself, so each block
     the run filed or archived is in its parent's friction log, gone from its own
-    and present in its archive, and still gone from the protected ref's.
+    and present in its archive, and still gone from the protected ref's. That
+    proves the protected ref, not the invoking checkout, so the restart that
+    follows also refuses a checkout whose inbox holds a block the protected
+    ref's inbox lacks (#1539).
     """
     swept = _swept_blocks(parsed)
     if swept is None or not isinstance(merge_commit, str) or not OID_RE.fullmatch(merge_commit):
