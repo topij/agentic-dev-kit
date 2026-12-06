@@ -1206,6 +1206,37 @@ def test_load_config_refuses_an_overlay_when_git_cannot_answer(tmp_path, monkeyp
         kitconfig.load_config(root / "config" / "dev-model.yaml")
 
 
+@pytest.mark.parametrize("breakage", ["missing-gitdir", "moved-main-worktree", "corrupt-head"])
+def test_a_repository_git_cannot_read_refuses_the_overlay(tmp_path, breakage):
+    """Git reports "not a git repository" for a repository it cannot read, as
+    well as for none; a committed overlay must not apply through that."""
+    import shutil
+
+    root, git = _overlay_repo(tmp_path)
+    git("add", "-f", "config/dev-model.local.yaml")
+    git("commit", "-q", "-m", "commit the overlay")
+    checkout = root
+    if breakage == "missing-gitdir":
+        shutil.move(str(root / ".git"), str(tmp_path / "elsewhere.git"))
+        (root / ".git").write_text(f"gitdir: {tmp_path / 'gone.git'}\n", encoding="utf-8")
+    elif breakage == "moved-main-worktree":
+        checkout = tmp_path / "linked"
+        git("worktree", "add", "-q", str(checkout))
+        shutil.move(str(root), str(tmp_path / "moved"))
+    else:
+        (root / ".git" / "HEAD").write_text("garbage\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot tell whether Git tracks the local config overlay"):
+        kitconfig.load_config(checkout / "config" / "dev-model.yaml")
+
+
+def test_an_empty_git_directory_is_not_a_repository(tmp_path):
+    """An empty `.git` directory is not a repository Git failed to read, so the
+    overlay applies there as it does outside any repository."""
+    path = _config_tree(tmp_path, "systemize:\n  operator_logins: []\n",
+                        "systemize:\n  operator_logins: [operator]\n")
+    assert kitconfig.get(kitconfig.load_config(path), "systemize.operator_logins") == ["operator"]
+
+
 def test_the_overlay_check_fails_when_git_cannot_read(tmp_path):
     """An empty answer is the pass, so a read that fails must not return one."""
     with pytest.raises(AssertionError, match="git ls-files failed"):

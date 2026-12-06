@@ -409,14 +409,37 @@ def _overlay_paths(node: Any, where: str = "") -> list[str]:
     return out
 
 
+_REPOSITORY_CONTENTS = ("HEAD", "objects", "refs", "index", "config", "commondir")
+
+
+def _git_entry_above(directory: Path) -> Path | None:
+    """The nearest ``.git`` entry at or above ``directory`` that is a repository
+    Git failed to read, if any.
+
+    A gitfile counts (its gitdir may be missing or moved), and so does a ``.git``
+    directory holding any of a repository's own files. An empty ``.git``
+    directory is not a repository, so it does not count.
+    """
+    for candidate in (directory.resolve(), *directory.resolve().parents):
+        entry = candidate / ".git"
+        if not os.path.lexists(entry):
+            continue
+        if not entry.is_dir() or any(os.path.lexists(entry / name) for name in _REPOSITORY_CONTENTS):
+            return entry
+    return None
+
+
 def _tracked_overlay(overlay_path: Path) -> list[str]:
     """The names Git's index holds for the overlay, in any letter case (#1538).
 
     ``:(icase)`` because a case-insensitive filesystem serves a tracked
     ``Dev-Model.Local.yaml`` to the loader's lower-case path. Every inherited
     ``GIT_*`` variable is dropped, so an exported ``GIT_DIR`` or ``GIT_INDEX_FILE``
-    cannot point the read at another repository or index. A directory outside
-    any Git repository tracks nothing. Any other failed read raises, because an
+    cannot point the read at another repository or index. The read is of the
+    repository's default index, so a commit staged in an alternate index (a
+    hook run under ``git commit -a``) is not seen here; the test that fails a
+    tracked overlay in CI covers that commit. A directory outside any
+    repository tracks nothing, once no unreadable repository sits above it. Any other failed read raises, because an
     empty answer is what lets the overlay apply.
     """
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -433,7 +456,11 @@ def _tracked_overlay(overlay_path: Path) -> list[str]:
         ) from exc
     if result.returncode != 0:
         stderr = result.stderr.decode(errors="replace").strip()
-        if "not a git repository" in stderr:
+        # Git says the same words for a repository it cannot read (a gitfile
+        # naming a missing gitdir, a moved main worktree, a corrupt HEAD), so
+        # the words alone do not mean "outside any repository": that is
+        # established here by finding no `.git` entry above the overlay.
+        if "not a git repository" in stderr and not _git_entry_above(overlay_path.parent):
             return []
         raise ValueError(
             f"cannot tell whether Git tracks the local config overlay {overlay_path} "
