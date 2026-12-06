@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -409,22 +410,24 @@ def _overlay_paths(node: Any, where: str = "") -> list[str]:
     return out
 
 
-_REPOSITORY_CONTENTS = ("HEAD", "objects", "refs", "index", "config", "commondir")
-
-
 def _git_entry_above(directory: Path) -> Path | None:
     """The nearest ``.git`` entry at or above ``directory`` that is a repository
     Git failed to read, if any.
 
     A gitfile counts (its gitdir may be missing or moved), and so does a ``.git``
-    directory holding any of a repository's own files. An empty ``.git``
+    directory that is not empty, or cannot be listed. An empty ``.git``
     directory is not a repository, so it does not count.
     """
     for candidate in (directory.resolve(), *directory.resolve().parents):
         entry = candidate / ".git"
         if not os.path.lexists(entry):
             continue
-        if not entry.is_dir() or any(os.path.lexists(entry / name) for name in _REPOSITORY_CONTENTS):
+        # An unreadable `.git` cannot be shown empty, so it counts as a
+        # repository: `lexists` would read EACCES as absence.
+        try:
+            if not stat.S_ISDIR(os.lstat(entry).st_mode) or os.listdir(entry):
+                return entry
+        except OSError:
             return entry
     return None
 

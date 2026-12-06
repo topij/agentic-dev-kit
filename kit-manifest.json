@@ -404,7 +404,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "e533e3f771282689bf43304eac72b368e87bfe431f137071c56d50f5c86f28da"
+      "sha256": "41c7ea904c4a2f946351ce99939578a034806806f05a58155cdd0c95abab5174"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -841,7 +841,7 @@
     },
     "scripts/tests/test_kitconfig.py": {
       "role": "test",
-      "sha256": "95320bb1c162e9363da5db3ea032b1b3e4c2796cff793ccd944081dc5c13c57a"
+      "sha256": "335c39b935639f11eb21a74522562ee209fb2dfb90dbfd8f049a19ba00d0a5ee"
     },
     "scripts/tests/test_lane_launcher.py": {
       "role": "test",

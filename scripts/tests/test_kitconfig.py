@@ -1206,7 +1206,7 @@ def test_load_config_refuses_an_overlay_when_git_cannot_answer(tmp_path, monkeyp
         kitconfig.load_config(root / "config" / "dev-model.yaml")
 
 
-@pytest.mark.parametrize("breakage", ["missing-gitdir", "moved-main-worktree", "corrupt-head"])
+@pytest.mark.parametrize("breakage", ["missing-gitdir", "moved-main-worktree", "corrupt-head", "unreadable-git-dir"])
 def test_a_repository_git_cannot_read_refuses_the_overlay(tmp_path, breakage):
     """Git reports "not a git repository" for a repository it cannot read, as
     well as for none; a committed overlay must not apply through that."""
@@ -1223,10 +1223,18 @@ def test_a_repository_git_cannot_read_refuses_the_overlay(tmp_path, breakage):
         checkout = tmp_path / "linked"
         git("worktree", "add", "-q", str(checkout))
         shutil.move(str(root), str(tmp_path / "moved"))
+    elif breakage == "unreadable-git-dir":
+        if os.geteuid() == 0:
+            pytest.skip("root reads a mode-000 directory")
+        (root / ".git").chmod(0)
     else:
         (root / ".git" / "HEAD").write_text("garbage\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="cannot tell whether Git tracks the local config overlay"):
-        kitconfig.load_config(checkout / "config" / "dev-model.yaml")
+    try:
+        with pytest.raises(ValueError, match="cannot tell whether Git tracks the local config overlay"):
+            kitconfig.load_config(checkout / "config" / "dev-model.yaml")
+    finally:
+        if breakage == "unreadable-git-dir":
+            (root / ".git").chmod(0o755)
 
 
 def test_an_empty_git_directory_is_not_a_repository(tmp_path):
