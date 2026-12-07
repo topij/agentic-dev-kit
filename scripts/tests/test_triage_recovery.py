@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -18,6 +19,7 @@ from triage.canonical import digest, dumps, loads_exact  # noqa: E402
 from triage.gate import acquire  # noqa: E402
 from triage.model import Paths, Settings, TriageError, repository_identity, state_base  # noqa: E402
 from triage.recovery import (  # noqa: E402
+    MERGED_SWEEP_ACTION,
     capture_state_present,
     gate_only_plan,
     prepare_gate_only,
@@ -28,11 +30,16 @@ from triage.recovery import (  # noqa: E402
 )
 from triage.storage import ArtifactStore, observe  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def settings(tmp_path: Path) -> Settings:
     if not (tmp_path / ".git").exists():
-        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"],
+            check=True, env=isolated_git_env(),
+        )
     paths = Paths(tmp_path, tmp_path / "inbox", tmp_path / "archive", tmp_path / "scripts", "state/triage/state_{mode}.json", "state/triage/gate_{mode}.lock", "state/triage/recovery_{mode}_{gate_digest}.json", "state/triage/frozen_{mode}_{date}_{session}.json", tmp_path / "reports", "reports/triage_{mode}_{date}_{session}.md")
     return Settings({}, "0" * 64, paths, "main", "chore/triage-{date}", "default", tmp_path / "draft", tmp_path / "finalize", "engine-backed", "subject", {}, {})
 
@@ -233,11 +240,27 @@ def test_gate_only_recovery_refuses_uncertain_live_owner_without_persisted_chang
 
 
 def _plain_git(cwd: Path, *args: str) -> str:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-        cwd=cwd, env=env, check=True, capture_output=True, text=True,
+        cwd=cwd, env=isolated_git_env(), check=True, capture_output=True, text=True,
     ).stdout.strip()
+
+
+@pytest.mark.parametrize("helper", ["settings", "_plain_git"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `settings` and `_plain_git` (through `_repo_with_a_sweep`)
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    root = tmp_path / helper
+
+    def make() -> Path:
+        if helper == "settings":
+            root.mkdir()
+            settings(root)
+        else:
+            _repo_with_a_sweep(root)
+        return root
+
+    hostile_git.build(make)
 
 
 def _repo_with_a_sweep(root: Path) -> tuple[str, str]:
@@ -483,3 +506,149 @@ def test_a_candidate_read_git_gives_no_answer_to_finds_no_sweep(
     monkeypatch.setattr(recovery, "run_bytes", show)
     expected = second if failure == "exit-128" else None
     assert recovery._find_sweep_commit(settings, parsed) == expected
+
+
+@pytest.mark.parametrize("case", ["absent-at-head", "git-unanswered", "no-candidates"])
+def test_the_restart_inbox_guard_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    """#1539: a head whose friction log cannot be read refuses the restart, each with
+    its own reason, and an inbox with no candidates asks Git nothing."""
+    from triage import engine
+    from triage.inbox import parse
+
+    current = settings(tmp_path)
+    env = isolated_git_env()
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "--allow-empty", "-m", "head"], check=True, env=env)
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+    identity = {"protected_branch_head": head}
+    candidates = parse(b"# Log\n\n## 2026-01-02\n\n- **Block.** details.\n")
+    assert candidates
+    if case == "git-unanswered":
+        def unanswered(*_args):
+            raise engine._GitUnanswered("git timed out")
+        monkeypatch.setattr(engine, "_git_bytes", unanswered)
+    elif case == "no-candidates":
+        def asked(*_args):
+            raise AssertionError("no candidates must not read Git")
+        monkeypatch.setattr(engine, "_git_bytes", asked)
+        engine._require_candidates_on_protected_head(current, identity, [], "retire-terminal-invalid-state")
+        return
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, identity, candidates, "retire-terminal-invalid-state")
+    assert raised.value.outcome == "operator-held"
+    expected = "absent at the protected branch head" if case == "absent-at-head" else "cannot read the friction log"
+    assert expected in str(raised.value)
+
+
+@pytest.mark.parametrize("case", ["span-intact", "span-changed", "local-only", "block-edited"])
+def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte(
+    tmp_path: Path, case: str
+) -> None:
+    """#1539: the guard admits a block only when the head's inbox holds its bytes
+    under the same heading, which is how the sweep later finds it (`sweep_groups`). A checkout behind
+    the head by a block that leaves its own spans intact restarts; one whose last
+    block the head appended after reads as changed, because a block's span runs to
+    the next entry, and is refused, since the sweep would refuse it after filing."""
+    from triage import engine
+    from triage.inbox import parse, sweep_groups
+
+    current = settings(tmp_path)
+    env = isolated_git_env()
+    head_raw = b"# Log\n\n## 2026-01-03\n\n- **Newer.** later.\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n"
+    current.paths.friction_log.write_bytes(head_raw)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "-m", "head"], check=True, env=env)
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+    checkout = {
+        # Behind by the newer section; both blocks keep their bytes.
+        "span-intact": b"# Log\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n",
+        # Behind by C only, but A now ends at EOF where the head's A runs on to C.
+        "span-changed": b"# Log\n\n## 2026-01-02\n\n- **A.** x\n",
+        "local-only": head_raw + b"\n- **Local.** never merged.\n",
+        "block-edited": head_raw.replace(b"- **C.** y", b"- **C.** y, edited"),
+    }[case]
+    candidates = parse(checkout)
+    assert candidates
+    swept = {candidates[0].candidate_id} if case in {"span-intact", "span-changed"} else {candidates[-1].candidate_id}
+    if case == "span-intact":
+        engine._require_candidates_on_protected_head(current, {"protected_branch_head": head}, candidates, MERGED_SWEEP_ACTION)
+        sweep_groups(head_raw, candidates, swept)
+        return
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, {"protected_branch_head": head}, candidates, MERGED_SWEEP_ACTION)
+    assert raised.value.outcome == "operator-held"
+    assert "byte for byte" in str(raised.value)
+    with pytest.raises(TriageError, match="frozen source block changed"):
+        sweep_groups(head_raw, candidates, swept)
+
+
+def _commit_head_inbox(tmp_path: Path, raw: bytes):
+    current = settings(tmp_path)
+    env = isolated_git_env()
+    current.paths.friction_log.write_bytes(raw)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "-m", "head"], check=True, env=env)
+    head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+    return current, {"protected_branch_head": head}
+
+
+@pytest.mark.parametrize(
+    "action", ["abandon-invalid-state", "retire-terminal-invalid-state", MERGED_SWEEP_ACTION]
+)
+def test_the_restart_inbox_guard_applies_only_to_a_receipt_whose_sweep_landed(
+    tmp_path: Path, action: str
+) -> None:
+    """#1539: only `retire-terminal-invalid-state` and `retire-merged-sweep-state`
+    rest on `_sweep_landed`. An `abandon-invalid-state` receipt filed and swept
+    nothing, so a restart from it drafts an unpushed local block as any draft does;
+    a sweep receipt refuses the same inbox."""
+    from triage import engine
+    from triage.inbox import parse
+
+    head_raw = b"# Log\n\n## 2026-01-02\n\n- **A.** x\n"
+    current, identity = _commit_head_inbox(tmp_path, head_raw)
+    candidates = parse(head_raw + b"\n## 2099-01-01\n\n- **Local only.** never pushed.\n")
+    if action == "abandon-invalid-state":
+        engine._require_candidates_on_protected_head(current, identity, candidates, action)
+        return
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, identity, candidates, action)
+    assert raised.value.outcome == "operator-held"
+    assert "byte for byte" in str(raised.value)
+
+
+def test_the_restart_inbox_guard_refuses_a_block_the_head_holds_under_another_heading(tmp_path: Path) -> None:
+    """#1539: the same bytes under another `## <date>` heading match by digest, but
+    the sweep finds a block by its bytes and its heading, so the guard does too."""
+    from triage import engine
+    from triage.inbox import parse, sweep_groups
+
+    head_raw = b"# Log\n\n## 2026-01-03\n\n- **A.** x\n"
+    current, identity = _commit_head_inbox(tmp_path, head_raw)
+    candidates = parse(b"# Log\n\n## 2026-01-02\n\n- **A.** x\n")
+    assert candidates[0].digest == parse(head_raw)[0].digest
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, identity, candidates, MERGED_SWEEP_ACTION)
+    assert raised.value.outcome == "operator-held"
+    assert "byte for byte" in str(raised.value)
+    with pytest.raises(TriageError, match="frozen source block changed"):
+        sweep_groups(head_raw, candidates, {candidates[0].candidate_id})
+
+
+def test_the_restart_inbox_guard_holds_a_head_inbox_that_does_not_parse(tmp_path: Path) -> None:
+    """#1539: a head inbox `parse` refuses stops the restart operator-held, as an
+    unreadable head does."""
+    from triage import engine
+    from triage.inbox import parse
+
+    current, identity = _commit_head_inbox(tmp_path, b"# Log\n\n## 2026-01-02 \xff\n\n- **A.** x\n")
+    candidates = parse(b"# Log\n\n## 2026-01-02\n\n- **A.** x\n")
+    with pytest.raises(TriageError) as raised:
+        engine._require_candidates_on_protected_head(current, identity, candidates, MERGED_SWEEP_ACTION)
+    assert raised.value.outcome == "operator-held"
+    assert "does not parse" in str(raised.value) and "not UTF-8" in str(raised.value)

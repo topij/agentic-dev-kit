@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -18,6 +19,8 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 from triage.canonical import loads_exact  # noqa: E402
 from triage.engine import run  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("isolate_git")
 
 
 def repo(tmp_path: Path) -> Path:
@@ -30,14 +33,19 @@ def repo(tmp_path: Path) -> Path:
     (root / "scripts").mkdir()
     (root / "scripts/triage_friction_log.py").write_text("# draft\n", encoding="utf-8")
     (root / "scripts/finalize_triage.py").write_text("# finalize\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.invalid"], check=True)
-    subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
-    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(root), "commit", "-m", "fixture"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", "https://github.com/example/project.git"], check=True)
-    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.invalid"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "commit", "-m", "fixture"], check=True, capture_output=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", "https://github.com/example/project.git"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True, env=isolated_git_env())
     return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `repo` runs Git on the fixture alone (`conftest.hostile_git`)."""
+    hostile_git.build(lambda: repo(tmp_path))
 
 
 def test_unattended_recover_does_not_observe_or_change_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

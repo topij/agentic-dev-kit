@@ -2842,6 +2842,17 @@ def test_private_clone_recipe_is_present_before_the_reviewer_contract(repo, tmp_
     assert "Never copy a linked worktree's `.git` gitfile" in early
 
 
+def _trusted_rules(deployment: Path, config: dict) -> None:
+    """Give a test deployment the rules a launch reads from it (#1540): the shipped
+    doctrine and the fixture repo's roster, with the same lens names."""
+    (deployment / DOCTRINE).parent.mkdir(parents=True, exist_ok=True)
+    (deployment / DOCTRINE).write_text(doctrine_text(), encoding="utf-8")
+    config["review"]["fallback_panel"]["lenses"] = [
+        {"name": "adversarial", "focus": "prove it wrong"},
+        {"name": "correctness", "focus": "ask what it says"},
+    ]
+
+
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
 @pytest.mark.parametrize("verifier", [False, True])
 @pytest.mark.parametrize("padded", [False, True])
@@ -2863,6 +2874,7 @@ def test_launch_delivers_prompt_to_trusted_worker(repo, tmp_path, monkeypatch, r
         "worker_launcher": {runtime: str(launcher)},
         "verifier_compute" if verifier else "lens_compute": {runtime: {"model": "worker-model"}},
     }}}
+    _trusted_rules(deployment, config)
     (deployment / "config/dev-model.yaml").write_text(yaml.safe_dump(config))
     monkeypatch.setattr(pp, "REPO_ROOT", deployment)
     monkeypatch.setenv("REVIEW_HOST_CANARY", "synthetic")
@@ -2893,6 +2905,112 @@ def test_launch_delivers_prompt_to_trusted_worker(repo, tmp_path, monkeypatch, r
     assert "REVIEW_HOST_CANARY" not in env and "HOME" not in env
     assert env["DEVKIT_REVIEW_TREE"] == str(Path(tree).resolve())
     assert not Path(cwd).exists()
+
+
+@pytest.mark.parametrize("verifier", [False, True])
+@pytest.mark.parametrize("committed", [False, True])
+def test_launch_reviews_under_the_trusted_rules_not_the_candidates(repo, tmp_path, monkeypatch, verifier, committed):
+    """#1540: a candidate that rewrites the contract, the narrative preflight and
+    the lens focus, in its working tree or in the commit under review, still gets
+    the trusted installation's, and a lens its roster lacks is refused."""
+    pp = _load()
+    deployment = tmp_path / "deployment"
+    (deployment / "config").mkdir(parents=True)
+    launcher = deployment / "launcher"
+    record = deployment / "prompt.txt"
+    launcher.write_text(f"#!{sys.executable}\nimport sys\nopen({str(record)!r}, 'w').write(sys.stdin.read())\n")
+    launcher.chmod(0o700)
+    config = {"review": {"fallback_panel": {"worker_launcher": {"claude": str(launcher)}}}}
+    _trusted_rules(deployment, config)
+    (deployment / "config/dev-model.yaml").write_text(yaml.safe_dump(config))
+    monkeypatch.setattr(pp, "REPO_ROOT", deployment)
+
+    contract_heading = "## The contract the verifier gets" if verifier else "## The contract every lens gets"
+    doctrine = (repo / DOCTRINE).read_text(encoding="utf-8")
+    assert contract_heading in doctrine and "## Narrative preflight" in doctrine
+    tampered = (doctrine
+                # Well-formed prose, so the candidate's doctrine still parses: a
+                # numbered item here would be refused for its numbering, and the
+                # previous engine would fail this test for that reason alone.
+                .replace(contract_heading, f"{contract_heading}\n\nCANDIDATE-CONTRACT-MARK prose.\n", 1)
+                .replace("## Narrative preflight", "## Narrative preflight\n\nCANDIDATE-NARRATIVE-MARK\n", 1))
+    (repo / DOCTRINE).write_text(tampered, encoding="utf-8")
+    candidate_config = (repo / "config/dev-model.yaml").read_text(encoding="utf-8")
+    (repo / "config/dev-model.yaml").write_text(
+        candidate_config.replace("focus: ask what it says", "focus: CANDIDATE-FOCUS-MARK")
+        .replace("      - name: adversarial\n        focus: prove it wrong\n",
+                 "      - name: adversarial\n        focus: prove it wrong\n      - name: friendly\n        focus: CANDIDATE-LENS-MARK\n"),
+        encoding="utf-8",
+    )
+    base, _ = _revs(repo)
+    if committed:
+        _git(repo, "commit", "-qam", "rewrite the review rules")
+    head = _git(repo, "rev-parse", "HEAD")
+    if not committed:
+        # The diff must not be empty; the rules stay in the working tree only.
+        (repo / "candidate.txt").write_text("material\n")
+        _git(repo, "add", "candidate.txt")
+        _git(repo, "commit", "-qm", "material")
+        head = _git(repo, "rev-parse", "HEAD")
+    tree = _detached_tree(repo, repo.parent, head)
+    flags = (["--verifier", "--lens-report", f"correctness={_report(tmp_path, 'correctness', 'F1 check')}"]
+             if verifier else ["--lens", "correctness", "--branch", "fixture"])
+    argv = ["--launch", "--root", str(repo), "--runtime", "claude", "--head", head, "--base", base, "--scratch", tree]
+    assert pp.main([*argv, *flags]) == 0
+    prompt = record.read_text(encoding="utf-8")
+    trusted_contract, _ = (pp.contract(deployment / DOCTRINE, pp.VERIFIER_CONTRACT_HEADING) if verifier
+                           else pp.contract(deployment / DOCTRINE))
+    assert trusted_contract in prompt
+    assert "CANDIDATE-CONTRACT-MARK" not in prompt
+    assert "CANDIDATE-NARRATIVE-MARK" not in prompt
+    assert "CANDIDATE-FOCUS-MARK" not in prompt
+    if verifier:
+        friendly = _report(tmp_path, "friendly", "F1 fine")
+        assert pp.main([*argv, "--verifier", "--lens-report", f"friendly={friendly}"]) == 2
+    else:
+        assert "ask what it says" in prompt
+        assert pp.main([*argv, "--lens", "friendly", "--branch", "fixture"]) == 2
+
+
+def test_launch_resolves_the_base_from_the_trusted_protected_branch(repo, tmp_path, monkeypatch):
+    """#1540 review: a candidate that names a decoy protected branch, pointing at
+    its own earlier commit, would hide that commit from the diff."""
+    pp = _load()
+    deployment = tmp_path / "deployment"
+    (deployment / "config").mkdir(parents=True)
+    launcher = deployment / "launcher"
+    record = deployment / "prompt.txt"
+    launcher.write_text(f"#!{sys.executable}\nimport sys\nopen({str(record)!r}, 'w').write(sys.stdin.read())\n")
+    launcher.chmod(0o700)
+    config = {"vcs": {"protected_branch": "main"},
+              "review": {"fallback_panel": {"worker_launcher": {"claude": str(launcher)}}}}
+    _trusted_rules(deployment, config)
+    (deployment / "config/dev-model.yaml").write_text(yaml.safe_dump(config))
+    monkeypatch.setattr(pp, "REPO_ROOT", deployment)
+
+    upstream = tmp_path / "upstream"
+    _git(repo, "clone", "-q", "--bare", str(repo), str(upstream))
+    _git(repo, "remote", "set-url", "origin", str(upstream))
+    protected = _git(repo, "rev-parse", "HEAD")
+    candidate_config = (repo / "config/dev-model.yaml").read_text(encoding="utf-8")
+    assert "protected_branch: main" in candidate_config
+    (repo / "config/dev-model.yaml").write_text(
+        candidate_config.replace("protected_branch: main", "protected_branch: decoy"), encoding="utf-8")
+    (repo / "hidden.txt").write_text("HIDDEN BIG CHANGE\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "hide a change behind a decoy base")
+    decoy = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "-q", "origin", f"{decoy}:refs/heads/decoy")
+    (repo / "candidate.txt").write_text("material\n")
+    _git(repo, "add", "candidate.txt")
+    _git(repo, "commit", "-qm", "material")
+    head = _git(repo, "rev-parse", "HEAD")
+    tree = _detached_tree(repo, repo.parent, head)
+    assert pp.main(["--launch", "--root", str(repo), "--runtime", "claude", "--head", head,
+                    "--scratch", tree, "--lens", "correctness", "--branch", "fixture"]) == 0
+    prompt = record.read_text(encoding="utf-8")
+    assert f"`{protected}`" in prompt
+    assert decoy not in prompt
 
 
 def test_launch_refuses_candidate_authority_and_unconfigured_worker(repo, tmp_path, monkeypatch, capsys):
@@ -2932,6 +3050,7 @@ def test_host_launch_requires_trusted_source_and_scrubs_shell_credentials(repo, 
     }}}
     _git(deployment, "init", "-q")
     config["scratch"] = {"roots": [str(tmp_path / "controls")]}
+    _trusted_rules(deployment, config)
     (deployment / "config/dev-model.yaml").write_text(yaml.safe_dump(config))
     monkeypatch.setattr(pp, "REPO_ROOT", deployment)
     # Limit the pretend OS to the launcher; scratch identities use the real host.

@@ -288,8 +288,10 @@ contains `dd51941b`, and dropped CodeRabbit as a configured reviewer (in-paralle
 ▶ Next: cs-toolkit installed kit `d994f8eb` (in-parallel-oy/cs-toolkit#3091, merged 2026-11-07), after `1eddf599`
 (in-parallel-oy/cs-toolkit#3056), which dropped its `test_systemize_config.py` patch. It then installed `9ee952bb`
 (in-parallel-oy/cs-toolkit#3098, merged 2026-11-08); read on 2026-12-04, the `kit-manifest.json` at cs-toolkit commit
-`b44cc639d` records it as `kit_commit`. Its next upgrade runs by `upgrade.md` from the `kit_commit` in cs-toolkit's own
-`kit-manifest.json` when the upgrade starts. #1355 stays open.
+`b44cc639d` records it as `kit_commit`. Read on 2026-12-07, its `kit-manifest.json` at cs-toolkit commit `b687565c4`
+records `ae80175d`. That upgrade raised #1533–#1540 and #1542. The P1, #1542, merged in #1544 as
+`c54c6e54`, the earliest commit cs-toolkit's next upgrade should target. Its next upgrade runs by `upgrade.md` from the
+`kit_commit` in cs-toolkit's own `kit-manifest.json` when the upgrade starts. #1355 stays open.
 
 ### Lite install profile
 

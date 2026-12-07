@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -20,10 +21,25 @@ from triage.model import Paths, Settings, TriageError, repository_identity  # no
 from triage.recovery import gate_only_plan, prepare_gate_only, resume_gate_only  # noqa: E402
 from triage.storage import ArtifactStore  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def settings(tmp_path: Path) -> Settings:
     paths = Paths(tmp_path, tmp_path / "inbox", tmp_path / "archive", tmp_path / "scripts", "state/triage/state_{mode}.json", "state/triage/gate_{mode}.lock", "state/triage/recovery_{mode}_{gate_digest}.json", "state/triage/frozen_{mode}_{date}_{session}.json", tmp_path / "reports", "reports/triage_{mode}_{date}_{session}.md")
     return Settings({}, "0" * 64, paths, "main", "chore/triage-{date}", "default", tmp_path / "draft", tmp_path / "finalize", "engine-backed", "subject", {}, {})
+
+
+def gate_repository(root: Path) -> Path:
+    for args in (("init", "-b", "main"), ("remote", "add", "origin", "https://github.com/example/gate.git")):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=isolated_git_env())
+    return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `gate_repository` runs Git on the fixture alone
+    (`conftest.hostile_git`)."""
+    (tmp_path / "gate").mkdir()
+    hostile_git.build(lambda: gate_repository(tmp_path / "gate"))
 
 
 def test_gate_is_complete_at_first_publication_and_exclusive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,8 +122,7 @@ def test_owned_process_kill_at_gate_publication_cutpoint_retains_declared_inode_
 ) -> None:
     state_root = tmp_path / "state-root"
     monkeypatch.setenv("DEVKIT_STATE_ROOT", str(state_root))
-    subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/gate.git"], check=True)
+    gate_repository(tmp_path)
     marker = tmp_path / "cutpoint"
     child = r'''
 import os, sys, time

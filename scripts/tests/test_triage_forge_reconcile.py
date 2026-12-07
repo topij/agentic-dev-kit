@@ -19,6 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -69,8 +70,13 @@ printf 'subject rewritten by an adopter hook\\n' > "$1"
 """
 
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
+
 def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=isolated_git_env()
+    ).stdout.strip()
 
 
 class LocalForge:
@@ -94,7 +100,7 @@ class LocalForge:
         self.calls.append(list(argv))
         if argv[0] == "git":
             rewritten = ["git", "-c", f"url.{self.bare}.insteadOf={GITHUB_URL}", *argv[1:]]
-            return subprocess.run(rewritten, cwd=cwd, check=False, capture_output=True, text=True)
+            return subprocess.run(rewritten, cwd=cwd, check=False, capture_output=True, text=True, env=isolated_git_env())
         if argv[:3] == ["gh", "pr", "list"]:
             # The read-back must ask for pull requests in every state: a closed or
             # merged one still means the commit left the machine.
@@ -134,7 +140,7 @@ def sweep_repository(tmp_path: Path) -> tuple[Path, Path]:
     """A checkout whose `origin` names GitHub while its objects live in a local
     bare repository, with the fixture config and inbox at `main`."""
     bare = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True, env=isolated_git_env())
     root = tmp_path / "repo"
     (root / "config").mkdir(parents=True)
     (root / "config/dev-model.yaml").write_text(triage_config_text(), encoding="utf-8")
@@ -158,6 +164,26 @@ def sweep_repository(tmp_path: Path) -> tuple[Path, Path]:
     git(root, "push", "-q", str(bare), "HEAD:refs/heads/main")
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root, bare
+
+
+def _through_local_forge(tmp_path: Path) -> Path:
+    forge = LocalForge(tmp_path / "origin.git")
+    repo = tmp_path / "through-forge"
+    for argv in (["git", "init", "-q", str(repo)], ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "forge"]):
+        done = forge(argv, tmp_path)
+        if done.returncode:
+            raise subprocess.CalledProcessError(done.returncode, argv, done.stdout, done.stderr)
+    return repo
+
+
+@pytest.mark.parametrize("helper", ["sweep_repository", "LocalForge"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `sweep_repository` (through `git`) and `LocalForge.__call__`
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    if helper == "sweep_repository":
+        hostile_git.build(lambda: sweep_repository(tmp_path)[0])
+    else:
+        hostile_git.build(lambda: _through_local_forge(tmp_path))
 
 
 def install_hook(root: Path, name: str, body: str, *, hooks_path: bool = False) -> None:
@@ -228,7 +254,8 @@ def test_the_sweep_commit_lands_the_attested_tree_and_subject_whatever_hook_the_
     assert observed.read_back["tree"] == intent["authority_read_back"]["staged_tree"]
     assert observed.read_back["subject"] == intent["subject"]
     assert HOOK_MARK not in subprocess.run(
-        ["git", "-C", str(worktree), "show", "HEAD:docs/kit-friction-log.md"], check=True, capture_output=True
+        ["git", "-C", str(worktree), "show", "HEAD:docs/kit-friction-log.md"], check=True, capture_output=True,
+        env=isolated_git_env(),
     ).stdout
 
 
@@ -345,7 +372,7 @@ def test_the_discard_removes_only_a_local_only_branch_and_its_worktree(tmp_path:
         assert git(root, "rev-parse", f"refs/heads/{request_core['branch']}") == expected
         return
     observed = forge.perform("commit-discard", {**request_core, "expected_local_head": expected})
-    local = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"refs/heads/{request_core['branch']}"], capture_output=True, text=True)
+    local = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"refs/heads/{request_core['branch']}"], capture_output=True, text=True, env=isolated_git_env())
     if leftover in {"as-left", "worktree-gone"}:
         assert observed.status == "verified"
         assert local.returncode == 1
@@ -433,7 +460,7 @@ def test_the_held_adopter_session_finishes_through_engine_routes_after_an_upgrad
 
     # Config rebind: plan from the draft-time config bytes, then approve.
     legacy_config = tmp_path / "legacy-dev-model.yaml"
-    legacy_config.write_bytes(subprocess.run(["git", "-C", str(root), "show", f"{draft_head}:config/dev-model.yaml"], check=True, capture_output=True).stdout)
+    legacy_config.write_bytes(subprocess.run(["git", "-C", str(root), "show", f"{draft_head}:config/dev-model.yaml"], check=True, capture_output=True, env=isolated_git_env()).stdout)
     spec = {"legacy_config": str(legacy_config), "legacy_local_config": None}
     planned = run("resume", context="interactive", request={"config_rebind": spec}, start=root)
     assert planned["waiting_on"] == "recovery-approval", planned
@@ -475,10 +502,10 @@ def test_the_held_adopter_session_finishes_through_engine_routes_after_an_upgrad
     assert new_chain[1]["read_back"]["tree"] == new_chain[1]["intent"]["authority_read_back"]["staged_tree"]
     pushed = new_chain[2]["read_back"]["remote_head"]
     assert git(bare, "rev-parse", f"refs/heads/{finalize_branch(swept)}") == pushed
-    committed_inbox = subprocess.run(["git", "-C", str(bare), "show", f"{pushed}:docs/kit-friction-log.md"], check=True, capture_output=True).stdout
+    committed_inbox = subprocess.run(["git", "-C", str(bare), "show", f"{pushed}:docs/kit-friction-log.md"], check=True, capture_output=True, env=isolated_git_env()).stdout
     assert HOOK_MARK not in committed_inbox
     assert b"Newer entry." in committed_inbox and b"- **Approved archive.**" not in committed_inbox
-    assert subprocess.run(["git", "-C", str(root), "branch", "--contains", ambiguous_commit], capture_output=True, text=True).stdout == ""
+    assert subprocess.run(["git", "-C", str(root), "branch", "--contains", ambiguous_commit], capture_output=True, text=True, env=isolated_git_env()).stdout == ""
 
     # The operator merges; the merge read-back completes the run.
     runner.merged = True
@@ -578,7 +605,7 @@ def test_a_discard_that_stopped_partway_resumes_without_a_second_approval(
     class StopsAfterTheWorktree(GitHubForge):
         def perform(self, action, intent):
             if action == "commit-discard":
-                subprocess.run(["git", "-C", str(root), "worktree", "remove", intent["worktree"]], check=True)
+                subprocess.run(["git", "-C", str(root), "worktree", "remove", intent["worktree"]], check=True, env=isolated_git_env())
                 raise TriageError("synthetic stop mid-discard", outcome="operator-held")
             return super().perform(action, intent)
 
@@ -647,7 +674,7 @@ def test_the_branch_is_deleted_only_from_the_approved_head(tmp_path: Path) -> No
     class MovesTheBranchFirst(LocalForge):
         def __call__(self, argv, cwd):
             if argv[:3] == ["git", "update-ref", "-d"]:
-                subprocess.run(["git", "-C", str(root), "update-ref", f"refs/heads/{branch}", request_core["base"]], check=True)
+                subprocess.run(["git", "-C", str(root), "update-ref", f"refs/heads/{branch}", request_core["base"]], check=True, env=isolated_git_env())
             return super().__call__(argv, cwd)
 
     observed = GitHubForge(root, MovesTheBranchFirst(runner.bare)).perform("commit-discard", {**request_core, "expected_local_head": expected})

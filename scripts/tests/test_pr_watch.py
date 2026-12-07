@@ -20,10 +20,49 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import find_repo_root  # noqa: E402
-from conftest import read_workflow, require_kit_source  # noqa: E402
+from conftest import HostileGit, isolated_git_env, read_workflow, require_kit_source  # noqa: E402
 
 ENGINE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = find_repo_root(ENGINE_DIR)
+
+
+def _fixture_git(repo: Path, *args: str) -> str:
+    """Git for a fixture repository, on the fixture alone (#1394, #1557)."""
+    return subprocess.run(
+        ["git", *args], cwd=repo, text=True, capture_output=True, check=True, env=isolated_git_env()
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize("helper", ["_class_repo", "_rounds_repo"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `_class_repo` and `_rounds_repo`, through `_fixture_git`,
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    if helper == "_class_repo":
+        def make() -> Path:
+            repo, _git, commit = _class_repo(tmp_path)
+            commit({"file.txt": "class\n"}, "class")
+            return repo
+
+        hostile_git.build(make)
+    else:
+        hostile_git.build(lambda: _rounds_repo(tmp_path)[0])
+
+
+def test_isolate_git_gives_inheriting_git_the_fixture_alone(
+    hostile_git: HostileGit, request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    """#1394, #1557: once `isolate_git` runs, a Git that inherits the process
+    environment runs on the fixture alone. This module does not opt into the
+    fixture, so it runs here after `hostile_git`, not before it."""
+    request.getfixturevalue("isolate_git")
+
+    def make() -> Path:
+        repo = tmp_path / "inheriting"
+        for args in (["init", "-q", str(repo)], ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "inherited"]):
+            subprocess.run(["git", *args], check=True, capture_output=True, text=True)
+        return repo
+
+    hostile_git.build(make)
 
 
 def _pin_engine_defaults(module: ModuleType) -> None:
@@ -1066,18 +1105,16 @@ def test_primary_and_linked_cockpits_share_review_state(
     primary = tmp_path / "primary"
     linked = tmp_path / "linked cockpit"
     engines = Path("scripts/devkit")
-    subprocess.run(["git", "init", "-q", str(primary)], check=True)
+    _fixture_git(tmp_path, "init", "-q", str(primary))
     (primary / engines).mkdir(parents=True)
     shutil.copy2(ENGINE_DIR / "pr_watch.py", primary / engines)
     shutil.copytree(ENGINE_DIR / "lib/state_paths", primary / engines / "lib/state_paths",
                     ignore=shutil.ignore_patterns("tests", "__pycache__"))
     shutil.copy2(ENGINE_DIR / "lib/kitconfig.py", primary / engines / "lib")
     shutil.copy2(ENGINE_DIR / "lib/subprocess_runner.py", primary / engines / "lib")
-    subprocess.run(["git", "-C", str(primary), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(primary), "-c", "user.name=Fixture",
-                    "-c", "user.email=test@example.test", "commit", "-qm", "fixture"], check=True)
-    subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "--detach", str(linked)],
-                   check=True)
+    _fixture_git(primary, "add", ".")
+    _fixture_git(primary, "commit", "-qm", "fixture")
+    _fixture_git(primary, "worktree", "add", "-q", "--detach", str(linked))
     monkeypatch.delenv("DEVKIT_STATE_ROOT", raising=False)
     monkeypatch.chdir(tmp_path)
     view = _green_view(number=9)
@@ -3042,6 +3079,34 @@ def test_review_knowledge_is_read_from_config_not_engine_literals(
     assert resolved.bot_pending_grace_minutes == 30
     # None of the kit's own default markers leak in — config replaces, not extends.
     assert "<!-- walkthrough_start -->" not in resolved.noise_markers
+
+
+@pytest.mark.parametrize("overlay", ["tracked", "unusable"])
+def test_a_refused_overlay_keeps_the_tracked_review_policy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], overlay: str
+) -> None:
+    """A refused overlay must not drop the merge gate to built-in defaults: their
+    empty `review.bots` would lose a configured bot's pending-review blocker."""
+    pr_watch = _load_pr_watch()
+    root = tmp_path / "repo"
+    path = _write_config(root / "config", ADOPTER_CONFIG)
+    local = root / "config" / "dev-model.local.yaml"
+    clean = isolated_git_env()
+    subprocess.run(["git", "init", "-q", str(root)], check=True, env=clean)
+    if overlay == "tracked":
+        local.write_text("notify:\n  user_key: x\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(root), "add", "-f", "config/dev-model.local.yaml"],
+            check=True, env=clean,
+        )
+    else:
+        local.write_text("review:\n  bots: []\n", encoding="utf-8")
+
+    resolved = pr_watch._load_review_config(path)
+
+    assert resolved.bots == ("otherbot",)
+    assert resolved.bot_pending_grace_minutes == 30
+    assert "without the local overlay" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -6244,10 +6309,7 @@ def test_delta_paths_binds_real_git_ancestry_and_changed_paths(
     repo.mkdir()
 
     def git(*args: str) -> str:
-        result = subprocess.run(
-            ["git", *args], cwd=repo, text=True, capture_output=True, check=True
-        )
-        return result.stdout.strip()
+        return _fixture_git(repo, *args)
 
     git("init", "-q")
     git("config", "user.name", "Review Evidence Test")
@@ -6281,10 +6343,7 @@ def test_delta_paths_preserves_both_sides_of_a_rename(
     repo.mkdir()
 
     def git(*args: str) -> str:
-        result = subprocess.run(
-            ["git", *args], cwd=repo, text=True, capture_output=True, check=True
-        )
-        return result.stdout.strip()
+        return _fixture_git(repo, *args)
 
     git("init", "-q")
     git("config", "user.name", "Review Evidence Test")
@@ -12001,10 +12060,7 @@ def _class_repo(tmp_path: Path):
     repo.mkdir()
 
     def git(*args: str) -> str:
-        result = subprocess.run(
-            ["git", *args], cwd=repo, text=True, capture_output=True, check=True
-        )
-        return result.stdout.strip()
+        return _fixture_git(repo, *args)
 
     git("init", "-q")
     git("config", "user.name", "Review Class Test")
@@ -13175,10 +13231,7 @@ def _rounds_repo(tmp_path: Path) -> tuple[Path, list[str]]:
     repo.mkdir()
 
     def git(*args: str) -> str:
-        result = subprocess.run(
-            ["git", *args], cwd=repo, text=True, capture_output=True, check=True
-        )
-        return result.stdout.strip()
+        return _fixture_git(repo, *args)
 
     git("init", "-q")
     git("config", "user.name", "Round Budget Test")
@@ -13310,7 +13363,7 @@ def test_record_round_refuses_a_hex_name_that_git_reads_as_a_ref(
     monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
     shadow = "deadbee"
     assert not opening.startswith(shadow)
-    subprocess.run(["git", "branch", shadow, opening], cwd=repo, check=True)
+    _fixture_git(repo, "branch", shadow, opening)
 
     with pytest.raises(ValueError, match="a ref of that name shadows it"):
         _record_round(monkeypatch, pr_watch, tmp_path, current=fix, reviewed=shadow)
@@ -13327,10 +13380,8 @@ def test_record_round_refuses_an_annotated_tag_object_sha(
     pr_watch = _load_pr_watch()
     repo, (opening, fix, _side) = _rounds_repo(tmp_path)
     monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
-    subprocess.run(["git", "tag", "-a", "-m", "reviewed", "reviewed-tag", opening], cwd=repo, check=True)
-    tag_object = subprocess.run(
-        ["git", "rev-parse", "reviewed-tag"], cwd=repo, text=True, capture_output=True, check=True
-    ).stdout.strip()
+    _fixture_git(repo, "tag", "-a", "-m", "reviewed", "reviewed-tag", opening)
+    tag_object = _fixture_git(repo, "rev-parse", "reviewed-tag")
     assert tag_object != opening
 
     with pytest.raises(ValueError, match="such as an annotated tag"):
@@ -13348,7 +13399,7 @@ def test_record_round_accepts_a_hex_name_that_is_a_ref_to_the_commit_it_abbrevia
     repo, (opening, fix, _side) = _rounds_repo(tmp_path)
     monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
     same = opening[:8]
-    subprocess.run(["git", "branch", same, opening], cwd=repo, check=True)
+    _fixture_git(repo, "branch", same, opening)
 
     recorded = _record_round(monkeypatch, pr_watch, tmp_path, current=fix, reviewed=same)
 

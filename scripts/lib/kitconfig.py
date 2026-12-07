@@ -34,7 +34,10 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import re
+import stat
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -381,9 +384,10 @@ def _deep_merge(
 #: edit the tracked config there, and it grants nothing that person lacks. That
 #: holds only while the overlay is untracked: one committed with ``git add -f``
 #: would reach every checkout of its branch through a pull request that does not
-#: change ``config/dev-model.yaml``. ``test_no_local_config_overlay_is_tracked``
-#: in ``test_kitconfig.py`` fails the suite, and so CI, on such a pull request; the
-#: loader itself runs no Git command. What the key adds is that the kit
+#: change ``config/dev-model.yaml``. So ``load_config`` refuses an overlay Git
+#: tracks (``_tracked_overlay``), which an adopter cannot decline the way it can
+#: decline a test file (#1538); ``test_no_local_config_overlay_is_tracked`` in
+#: ``test_kitconfig.py`` also fails CI on such a pull request. What the key adds is that the kit
 #: repository can name its own operator without the shipped template, which every
 #: adopter copies, trusting that foreign identity. A checkout without the file
 #: reads the tracked value only: a fresh clone, or a worktree made by plain
@@ -406,6 +410,84 @@ def _overlay_paths(node: Any, where: str = "") -> list[str]:
     return out
 
 
+def _git_entry_above(directory: Path) -> Path | None:
+    """The nearest ``.git`` entry at or above ``directory`` that is a repository
+    Git failed to read, if any.
+
+    A gitfile counts (its gitdir may be missing or moved), and so does a ``.git``
+    directory that is not empty, or cannot be listed. An empty ``.git``
+    directory is not a repository, so it does not count.
+    """
+    for candidate in (directory.resolve(), *directory.resolve().parents):
+        entry = candidate / ".git"
+        if not os.path.lexists(entry):
+            continue
+        # An unreadable `.git` cannot be shown empty, so it counts as a
+        # repository: `lexists` would read EACCES as absence.
+        try:
+            if not stat.S_ISDIR(os.lstat(entry).st_mode) or os.listdir(entry):
+                return entry
+        except OSError:
+            return entry
+    return None
+
+
+def _tracked_overlay(overlay_path: Path) -> list[str]:
+    """The names Git's index holds for the overlay, in any letter case (#1538).
+
+    ``:(top,icase)`` over the path from the repository's top, because a
+    case-insensitive filesystem serves a tracked ``Config/Dev-Model.Local.yaml``
+    to the loader's lower-case path. Every inherited
+    ``GIT_*`` variable is dropped, so an exported ``GIT_DIR`` or ``GIT_INDEX_FILE``
+    cannot point the read at another repository or index. The read is of the
+    repository's default index, so a commit staged in an alternate index (a
+    hook run under ``git commit -a``) is not seen here; the test that fails a
+    tracked overlay in CI covers that commit. A directory outside any
+    repository tracks nothing, once no unreadable repository sits above it. Any other failed read raises, because an
+    empty answer is what lets the overlay apply.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes] | None:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(overlay_path.parent), *args],
+                capture_output=True, env=env, timeout=60, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(
+                f"cannot tell whether Git tracks the local config overlay {overlay_path} ({exc}); "
+                f"refusing to apply it"
+            ) from exc
+        if result.returncode != 0:
+            stderr = result.stderr.decode(errors="replace").strip()
+            # Git says the same words for a repository it cannot read (a gitfile
+            # naming a missing gitdir, a moved main worktree, a corrupt HEAD), so
+            # the words alone do not mean "outside any repository": that is
+            # established here by finding no `.git` entry above the overlay.
+            if "not a git repository" in stderr and not _git_entry_above(overlay_path.parent):
+                return None
+            raise ValueError(
+                f"cannot tell whether Git tracks the local config overlay {overlay_path} "
+                f"(git {args[0]} exit {result.returncode}: {stderr}); refusing to apply it"
+            )
+        return result
+
+    # The whole path from the repository's top is matched without case, not
+    # only the file name: `-C` the overlay's directory alone would prefix the
+    # pathspec with that directory's on-disk spelling, so a tracked
+    # `Config/dev-model.local.yaml` served as `config/...` would go unseen.
+    prefix = git("rev-parse", "--show-prefix")
+    if prefix is None:
+        return []
+    relative = os.fsdecode(prefix.stdout).rstrip("\n") + overlay_path.name
+    result = git("ls-files", "-z", "--", f":(top,icase,literal){relative}")
+    if result is None:
+        return []
+    return [name for name in result.stdout.decode(errors="replace").split("\0") if name]
+
+
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH, *, overlay: bool = True) -> dict[str, Any]:
     """Load and parse the config. A relative path resolves against the repo root.
 
@@ -418,7 +500,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH, *, overlay: bool = True)
 
     Raises ``FileNotFoundError`` if the tracked file is absent. A missing overlay is
     silent; an overlay that exists and cannot be applied raises ``ValueError`` naming
-    what it refused and why.
+    what it refused and why. That includes an overlay Git tracks: a committed one
+    would set its keys for every checkout of the branch (#1538).
     """
     target = Path(path)
     if not target.is_absolute():
@@ -431,6 +514,15 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH, *, overlay: bool = True)
 
     overlay_path = target.with_suffix(f".local{target.suffix}")
     if overlay and overlay_path.is_file():
+        tracked = _tracked_overlay(overlay_path)
+        if tracked:
+            raise ValueError(
+                f"local config overlay is tracked by Git: {overlay_path} (index holds "
+                f"{', '.join(tracked)}). A committed overlay sets its keys, among them "
+                f"systemize.operator_logins, for every checkout of the branch. Remove it "
+                f"from the index with 'git rm --cached <path>' and keep "
+                f"'config/*.local.yaml' in .gitignore."
+            )
         raw = overlay_path.read_text(encoding="utf-8")
         overlay_data = loads(raw)
         # `loads()` yields {} for anything it cannot read as a mapping. Content

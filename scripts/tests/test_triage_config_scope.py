@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -33,6 +34,8 @@ from triage.model import (  # noqa: E402
     load_settings,
     scoped_fingerprint,
 )
+
+pytestmark = pytest.mark.usefixtures("isolate_git")
 
 
 def test_the_fingerprint_scope_is_exactly_what_load_settings_reads() -> None:
@@ -132,8 +135,19 @@ def test_a_held_session_is_refused_after_a_read_key_changes(tmp_path: Path, monk
 
 def _legacy_config_file(tmp_path: Path, root: Path) -> Path:
     path = tmp_path / "legacy-dev-model.yaml"
-    path.write_bytes(subprocess.run(["git", "-C", str(root), "show", "HEAD:config/dev-model.yaml"], check=True, capture_output=True).stdout)
+    path.write_bytes(subprocess.run(
+        ["git", "-C", str(root), "show", "HEAD:config/dev-model.yaml"], check=True, capture_output=True, env=isolated_git_env()
+    ).stdout)
     return path
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `_legacy_config_file` runs Git on the fixture alone
+    (`conftest.hostile_git`); `repository` is pinned in `test_finalize_triage.py`."""
+    root = hostile_git.build(lambda: repository(tmp_path))
+    assert root is not None
+    hostile_git.build(lambda: (_legacy_config_file(tmp_path, root), root)[1])
+    assert (tmp_path / "legacy-dev-model.yaml").read_bytes() == (root / "config/dev-model.yaml").read_bytes()
 
 
 def _approve(core_digest: str, *, read_back_digest: str | None = None) -> tuple[dict, ApprovalContext]:

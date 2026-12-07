@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -53,9 +54,13 @@ from triage.model import (  # noqa: E402
 from triage.providers import FakeForge, ProviderObservation  # noqa: E402
 from triage.storage import ArtifactStore  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=isolated_git_env()
+    ).stdout.strip()
 
 
 def repository(
@@ -92,6 +97,15 @@ def repository(
     git(root, "remote", "add", "origin", "https://github.com/topij/agentic-dev-kit.git")
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394: `repository`, through `git`, runs Git on the fixture alone,
+    whatever the caller exported or configured (`conftest.hostile_git`)."""
+    root = hostile_git.build(lambda: repository(tmp_path))
+    assert root is not None
+    assert Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
+    assert git(root, "log", "--format=%s") == "fixture"
 
 
 def proposal_request(root: Path) -> tuple[dict, str]:
@@ -1663,6 +1677,54 @@ def test_recover_retires_an_invalid_engine_written_completed_sweep_found_in_git(
     assert recovered["detail"] == "recovered-safe-to-restart"
     assert loads_exact(state_path.read_bytes())["kind"] == "recovered-safe-to-restart"
     assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
+    restarted = run("new", context="interactive", request={}, start=root)
+    assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
+
+
+@pytest.mark.evidence
+@pytest.mark.parametrize("checkout", ["before-the-sweep", "local-block"])
+def test_a_restart_refuses_an_inbox_the_protected_head_does_not_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checkout: str
+) -> None:
+    """#1539: the receipt proves the sweep on the protected ref, not in this
+    checkout. A checkout still before the sweep holds the swept block, and one
+    with a local block holds one the head never had: the restart refuses before
+    it reserves anything, then drafts once the inbox is level with the head."""
+    root, state_path, worktree, terminal = _engine_completed_sweep(tmp_path, monkeypatch)
+    _land_sweep(root, worktree)
+    _invalidate(state_path, terminal)
+    # Planned in its own process: the capture's gate owner must be proven dead (#863).
+    child = (
+        "import sys\nfrom pathlib import Path\nfrom triage.canonical import dumps\n"
+        "from triage.engine import run\n"
+        "print(dumps(run('recover', context='interactive', request={}, start=Path(sys.argv[1]))).decode(), flush=True)\n"
+    )
+    environment = {**os.environ, "PYTHONPATH": str(ENGINE_DIR / "lib") + os.pathsep + str(ENGINE_DIR)}
+    planned = subprocess.run([sys.executable, "-c", child, str(root)], check=True, capture_output=True, text=True, env=environment)
+    plan = loads_exact(planned.stdout.strip().encode())["recovery_plan"]
+    request, context = _recover_approval(plan["action_core_digest"])
+    assert run("recover", context="interactive", request=request, start=root, approval_context=context)["detail"] == "recovered-safe-to-restart"
+    receipt = state_path.read_bytes()
+    inbox = root / "docs/kit-friction-log.md"
+    level = inbox.read_bytes()
+    if checkout == "before-the-sweep":
+        inbox.write_bytes(subprocess.run(
+            ["git", "-C", str(root), "show", "HEAD^:docs/kit-friction-log.md"], check=True, capture_output=True,
+            env=isolated_git_env(),
+        ).stdout)
+    else:
+        inbox.write_bytes(level + b"\n## 2099-01-01\n\n- **Local only.** never merged.\n")
+    assert parse(inbox.read_bytes())
+    frozen = sorted(tmp_path.rglob("frozen_live_*"))
+
+    held = run("new", context="interactive", request={}, start=root)
+    assert held["outcome"] == "operator-held"
+    assert "the protected branch head" in held["detail"] and "does not" in held["detail"]
+    assert state_path.read_bytes() == receipt
+    assert sorted(tmp_path.rglob("frozen_live_*")) == frozen
+
+    # Level with the head again, the restart drafts.
+    inbox.write_bytes(level)
     restarted = run("new", context="interactive", request={}, start=root)
     assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
 
