@@ -3044,6 +3044,34 @@ def test_review_knowledge_is_read_from_config_not_engine_literals(
     assert "<!-- walkthrough_start -->" not in resolved.noise_markers
 
 
+@pytest.mark.parametrize("overlay", ["tracked", "unusable"])
+def test_a_refused_overlay_keeps_the_tracked_review_policy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], overlay: str
+) -> None:
+    """A refused overlay must not drop the merge gate to built-in defaults: their
+    empty `review.bots` would lose a configured bot's pending-review blocker."""
+    pr_watch = _load_pr_watch()
+    root = tmp_path / "repo"
+    path = _write_config(root / "config", ADOPTER_CONFIG)
+    local = root / "config" / "dev-model.local.yaml"
+    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    subprocess.run(["git", "init", "-q", str(root)], check=True, env=clean)
+    if overlay == "tracked":
+        local.write_text("notify:\n  user_key: x\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(root), "add", "-f", "config/dev-model.local.yaml"],
+            check=True, env=clean,
+        )
+    else:
+        local.write_text("review:\n  bots: []\n", encoding="utf-8")
+
+    resolved = pr_watch._load_review_config(path)
+
+    assert resolved.bots == ("otherbot",)
+    assert resolved.bot_pending_grace_minutes == 30
+    assert "without the local overlay" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "alias_block",
     [
