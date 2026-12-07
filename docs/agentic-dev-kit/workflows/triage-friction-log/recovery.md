@@ -363,8 +363,13 @@ notification operation `verified`, every forge operation `verified` (a `pr-watch
 observation may also be `unsettled`, since it writes nothing), and a verified
 `merge-read-back` as the last forge operation. In each attempt log, top-level or nested,
 every entry is settled in the same way, except that an `attempting` entry, which the
-engine writes before each external call, is settled when the very next entry carries the
-same `intent_digest` with a settled status. The layout an LLM-only session records adds a
+engine writes before each external call, is settled when the very next entry pairs with
+it and has a settled status. In a forge operation's nested log the pair shares an
+`intent_digest`. In the top-level tracker log it shares `candidate_id` and
+`proposal_digest`, because the engine's tracker attempts carry no `intent_digest`
+(#1542); an entry there that does carry one still pairs by it. A tracker create answered
+`failed` or `ambiguous` and later reconciled leaves an unpaired entry between, so that run
+stays held. The layout an LLM-only session records adds a
 `completion.merge_read_back` of `merged: true` whose `final_head` equals the top-level
 `reviewed_head` and which must name the `merge_commit`; one that does not stays held.
 The engine's layout keeps the reviewed head under `archive_sweep`, and its last forge
