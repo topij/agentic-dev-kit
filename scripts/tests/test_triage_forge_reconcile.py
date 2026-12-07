@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, triage_config_text  # noqa: E402
-from conftest import isolated_git_env  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -164,6 +164,26 @@ def sweep_repository(tmp_path: Path) -> tuple[Path, Path]:
     git(root, "push", "-q", str(bare), "HEAD:refs/heads/main")
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root, bare
+
+
+def _through_local_forge(tmp_path: Path) -> Path:
+    forge = LocalForge(tmp_path / "origin.git")
+    repo = tmp_path / "through-forge"
+    for argv in (["git", "init", "-q", str(repo)], ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "forge"]):
+        done = forge(argv, tmp_path)
+        if done.returncode:
+            raise subprocess.CalledProcessError(done.returncode, argv, done.stdout, done.stderr)
+    return repo
+
+
+@pytest.mark.parametrize("helper", ["sweep_repository", "LocalForge"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `sweep_repository` (through `git`) and `LocalForge.__call__`
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    if helper == "sweep_repository":
+        hostile_git.build(lambda: sweep_repository(tmp_path)[0])
+    else:
+        hostile_git.build(lambda: _through_local_forge(tmp_path))
 
 
 def install_hook(root: Path, name: str, body: str, *, hooks_path: bool = False) -> None:

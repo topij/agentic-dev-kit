@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
-from conftest import isolated_git_env  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -243,6 +243,23 @@ def _plain_git(cwd: Path, *args: str) -> str:
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
         cwd=cwd, env=isolated_git_env(), check=True, capture_output=True, text=True,
     ).stdout.strip()
+
+
+@pytest.mark.parametrize("helper", ["settings", "_plain_git"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `settings` and `_plain_git` (through `_repo_with_a_sweep`)
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    root = tmp_path / helper
+
+    def make() -> Path:
+        if helper == "settings":
+            root.mkdir()
+            settings(root)
+        else:
+            _repo_with_a_sweep(root)
+        return root
+
+    hostile_git.build(make)
 
 
 def _repo_with_a_sweep(root: Path) -> tuple[str, str]:

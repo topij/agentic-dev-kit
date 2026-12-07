@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
-from conftest import isolated_git_env  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -99,56 +99,13 @@ def repository(
     return root
 
 
-def test_fixture_git_ignores_a_hostile_caller_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#1394: a fixture's Git runs on the fixture alone, whatever the caller
-    exported or configured: a `GIT_DIR` and `GIT_INDEX_FILE` naming another
-    repository, and a global configuration, read from `HOME` and from
-    `XDG_CONFIG_HOME` as well as named by `GIT_CONFIG_GLOBAL`, whose
-    `core.hooksPath` hooks and `commit.gpgsign` signer record that they ran.
-
-    The `HOME` and `XDG_CONFIG_HOME` copies are what pin `GIT_CONFIG_GLOBAL`
-    in `isolated_git_env`: dropping the caller's `GIT_*` removes a hostile
-    `GIT_CONFIG_GLOBAL` but not the files Git falls back to. The system
-    configuration (`GIT_CONFIG_NOSYSTEM`) is not exercised: planting one needs
-    write access to Git's system path."""
-    decoy = tmp_path / "decoy"
-    git(tmp_path, "init", "-q", str(decoy))
-    marker = tmp_path / "hostile-ran"
-    hooks = tmp_path / "hostile-hooks"
-    hooks.mkdir()
-    for name in ("pre-commit", "commit-msg"):
-        (hooks / name).write_text(f"#!/bin/sh\necho {name} >> '{marker}'\n", encoding="utf-8")
-        (hooks / name).chmod(0o755)
-    signer = tmp_path / "hostile-gpg"
-    signer.write_text(f"#!/bin/sh\necho gpg >> '{marker}'\nexit 1\n", encoding="utf-8")
-    signer.chmod(0o755)
-    hostile = f"[core]\n\thooksPath = {hooks}\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {signer}\n"
-    home = tmp_path / "hostile-home"
-    (home / ".config" / "git").mkdir(parents=True)
-    (home / ".gitconfig").write_text(hostile, encoding="utf-8")
-    (home / ".config" / "git" / "config").write_text(hostile, encoding="utf-8")
-    hostile_config = tmp_path / "hostile-gitconfig"
-    hostile_config.write_text(hostile, encoding="utf-8")
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
-    monkeypatch.setenv("GIT_INDEX_FILE", str(decoy / ".git" / "hostile-index"))
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(hostile_config))
-    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
-
-    try:
-        root = repository(tmp_path)
-    except subprocess.CalledProcessError as error:
-        ran = marker.read_text(encoding="utf-8") if marker.exists() else ""
-        pytest.fail(f"fixture Git failed under the hostile environment: {error.stderr!r}; hostile ran: {ran!r}")
-
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394: `repository`, through `git`, runs Git on the fixture alone,
+    whatever the caller exported or configured (`conftest.hostile_git`)."""
+    root = hostile_git.build(lambda: repository(tmp_path))
+    assert root is not None
     assert Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
     assert git(root, "log", "--format=%s") == "fixture"
-    assert not marker.exists(), marker.read_text(encoding="utf-8")
-    assert not (decoy / ".git" / "hostile-index").exists()
-    assert subprocess.run(
-        ["git", "-C", str(decoy), "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, env=isolated_git_env()
-    ).returncode != 0
 
 
 def proposal_request(root: Path) -> tuple[dict, str]:
