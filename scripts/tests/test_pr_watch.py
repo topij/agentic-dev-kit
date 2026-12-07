@@ -3091,7 +3091,7 @@ def test_a_refused_overlay_keeps_the_tracked_review_policy(
     root = tmp_path / "repo"
     path = _write_config(root / "config", ADOPTER_CONFIG)
     local = root / "config" / "dev-model.local.yaml"
-    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    clean = isolated_git_env()
     subprocess.run(["git", "init", "-q", str(root)], check=True, env=clean)
     if overlay == "tracked":
         local.write_text("notify:\n  user_key: x\n", encoding="utf-8")

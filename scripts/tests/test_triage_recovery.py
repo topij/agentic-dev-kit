@@ -516,7 +516,7 @@ def test_the_restart_inbox_guard_fails_closed(tmp_path: Path, monkeypatch: pytes
     from triage.inbox import parse
 
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                     "commit", "-q", "--allow-empty", "-m", "head"], check=True, env=env)
     head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
@@ -554,7 +554,7 @@ def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte
     from triage.inbox import parse, sweep_groups
 
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     head_raw = b"# Log\n\n## 2026-01-03\n\n- **Newer.** later.\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n"
     current.paths.friction_log.write_bytes(head_raw)
     subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
@@ -587,7 +587,7 @@ def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte
 
 def _commit_head_inbox(tmp_path: Path, raw: bytes):
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     current.paths.friction_log.write_bytes(raw)
     subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",

@@ -1710,7 +1710,7 @@ def test_a_restart_refuses_an_inbox_the_protected_head_does_not_hold(
     if checkout == "before-the-sweep":
         inbox.write_bytes(subprocess.run(
             ["git", "-C", str(root), "show", "HEAD^:docs/kit-friction-log.md"], check=True, capture_output=True,
-            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            env=isolated_git_env(),
         ).stdout)
     else:
         inbox.write_bytes(level + b"\n## 2099-01-01\n\n- **Local only.** never merged.\n")
