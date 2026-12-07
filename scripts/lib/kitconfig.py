@@ -435,8 +435,9 @@ def _git_entry_above(directory: Path) -> Path | None:
 def _tracked_overlay(overlay_path: Path) -> list[str]:
     """The names Git's index holds for the overlay, in any letter case (#1538).
 
-    ``:(icase)`` because a case-insensitive filesystem serves a tracked
-    ``Dev-Model.Local.yaml`` to the loader's lower-case path. Every inherited
+    ``:(top,icase)`` over the path from the repository's top, because a
+    case-insensitive filesystem serves a tracked ``Config/Dev-Model.Local.yaml``
+    to the loader's lower-case path. Every inherited
     ``GIT_*`` variable is dropped, so an exported ``GIT_DIR`` or ``GIT_INDEX_FILE``
     cannot point the read at another repository or index. The read is of the
     repository's default index, so a commit staged in an alternate index (a
@@ -447,28 +448,43 @@ def _tracked_overlay(overlay_path: Path) -> list[str]:
     """
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["LC_ALL"] = "C"
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(overlay_path.parent), "ls-files", "-z", "--", f":(icase){overlay_path.name}"],
-            capture_output=True, env=env, timeout=60, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError(
-            f"cannot tell whether Git tracks the local config overlay {overlay_path} ({exc}); "
-            f"refusing to apply it"
-        ) from exc
-    if result.returncode != 0:
-        stderr = result.stderr.decode(errors="replace").strip()
-        # Git says the same words for a repository it cannot read (a gitfile
-        # naming a missing gitdir, a moved main worktree, a corrupt HEAD), so
-        # the words alone do not mean "outside any repository": that is
-        # established here by finding no `.git` entry above the overlay.
-        if "not a git repository" in stderr and not _git_entry_above(overlay_path.parent):
-            return []
-        raise ValueError(
-            f"cannot tell whether Git tracks the local config overlay {overlay_path} "
-            f"(git ls-files exit {result.returncode}: {stderr}); refusing to apply it"
-        )
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes] | None:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(overlay_path.parent), *args],
+                capture_output=True, env=env, timeout=60, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(
+                f"cannot tell whether Git tracks the local config overlay {overlay_path} ({exc}); "
+                f"refusing to apply it"
+            ) from exc
+        if result.returncode != 0:
+            stderr = result.stderr.decode(errors="replace").strip()
+            # Git says the same words for a repository it cannot read (a gitfile
+            # naming a missing gitdir, a moved main worktree, a corrupt HEAD), so
+            # the words alone do not mean "outside any repository": that is
+            # established here by finding no `.git` entry above the overlay.
+            if "not a git repository" in stderr and not _git_entry_above(overlay_path.parent):
+                return None
+            raise ValueError(
+                f"cannot tell whether Git tracks the local config overlay {overlay_path} "
+                f"(git {args[0]} exit {result.returncode}: {stderr}); refusing to apply it"
+            )
+        return result
+
+    # The whole path from the repository's top is matched without case, not
+    # only the file name: `-C` the overlay's directory alone would prefix the
+    # pathspec with that directory's on-disk spelling, so a tracked
+    # `Config/dev-model.local.yaml` served as `config/...` would go unseen.
+    prefix = git("rev-parse", "--show-prefix")
+    if prefix is None:
+        return []
+    relative = prefix.stdout.decode(errors="replace").rstrip("\n") + overlay_path.name
+    result = git("ls-files", "-z", "--", f":(top,icase,literal){relative}")
+    if result is None:
+        return []
     return [name for name in result.stdout.decode(errors="replace").split("\0") if name]
 
 

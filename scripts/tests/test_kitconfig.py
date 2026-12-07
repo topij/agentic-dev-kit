@@ -1237,6 +1237,24 @@ def test_a_repository_git_cannot_read_refuses_the_overlay(tmp_path, breakage):
             (root / ".git").chmod(0o755)
 
 
+def test_an_overlay_tracked_under_another_directory_case_is_refused(tmp_path):
+    """The index names `Config/dev-model.local.yaml`; the loader reads
+    `config/dev-model.local.yaml`. A case-insensitive filesystem serves one as
+    the other, so the whole path is matched without case, not the name alone."""
+    import subprocess
+
+    root, git = _overlay_repo(tmp_path)
+    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    blob = subprocess.run(
+        ["git", "-C", str(root), "hash-object", "-w", "config/dev-model.local.yaml"],
+        check=True, capture_output=True, text=True, env=clean,
+    ).stdout.strip()
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},Config/dev-model.local.yaml")
+    git("commit", "-q", "-m", "commit the overlay under another directory case")
+    with pytest.raises(ValueError, match="tracked by Git"):
+        kitconfig.load_config(root / "config" / "dev-model.yaml")
+
+
 def test_an_empty_git_directory_is_not_a_repository(tmp_path):
     """An empty `.git` directory is not a repository Git failed to read, so the
     overlay applies there as it does outside any repository."""
