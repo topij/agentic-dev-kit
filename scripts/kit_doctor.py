@@ -5479,6 +5479,19 @@ def _lite_apply(root, kit, config, kit_manifest, head, rows, owed, stops, say) -
         return 1
     takes = [r for r in rows if r.action == "take"]
     if not takes and not owed:
+        # The baseline can name the kit while an interrupted apply's copies sit
+        # unstaged: a `--take` of an edited file, copied before the record's write
+        # failed. The retry finds that file `unchanged`, so it is staged here too,
+        # or U6 reads `nothing to do:` and discards it (adversarial, PR 1551 F1).
+        copied = _lite_settled_differing(root, rows)
+        if copied:
+            say(
+                f"nothing to record: the committed baseline names kit {head[:12]} — "
+                "stage what an earlier, interrupted apply copied"
+            )
+            for path in copied:
+                say(f"stage: {path}")
+            return 0
         say(f"nothing to do: the committed baseline names kit {head[:12]} and every lite file is settled")
         return 0
     refusals = _lite_take_refusals(root, rows)
@@ -5572,8 +5585,14 @@ def _lite_apply(root, kit, config, kit_manifest, head, rows, owed, stops, say) -
         elif r.action == "leave-absent":
             say(f"left absent: {r.path}")
     say(f"recorded: {MANIFEST_NAME} for kit {head[:12]}")
-    changed = _git_run(root, "status", "--porcelain", "--untracked-files=all", "--", *taken, MANIFEST_NAME)
-    if changed.returncode == 0 and not changed.stdout.strip():
+    # A file an earlier, interrupted apply already copied is the kit's copy now, so
+    # it reads `unchanged` and is not taken again. The record names its new hash all
+    # the same, so it is staged when it differs from HEAD, or U6 would commit that
+    # hash over the old bytes (#1535). Its content is the kit's, so staging it takes
+    # no edit of the repository's own.
+    settled = _lite_settled(rows)
+    differing = _lite_differing(root, [*taken, *settled, MANIFEST_NAME])
+    if differing is not None and not differing:
         # A take that restored the committed bytes, under a baseline that already
         # named the kit: U5's `recorded in the working tree` cannot appear, and U6
         # has nothing to commit.
@@ -5582,9 +5601,37 @@ def _lite_apply(root, kit, config, kit_manifest, head, rows, owed, stops, say) -
             "nothing of these for U6 to stage; U3's config and AGENTS.md edits still go in its commit"
         )
         return 0
-    for path in [*taken, MANIFEST_NAME]:
+    for path in [*taken, *_lite_keep_differing(settled, differing), MANIFEST_NAME]:
         say(f"stage: {path}")
     return 0
+
+
+def _lite_settled(rows) -> list[str]:
+    """The rows U4 neither takes nor records anew because the working file is
+    already the kit's copy: what an earlier, interrupted apply may have copied."""
+    return [r.path for r in rows if r.action == "none" and r.state == "unchanged"]
+
+
+def _lite_differing(root: Path, paths: list[str]) -> set[str] | None:
+    """Which of `paths` differ from HEAD in the working tree, or None when Git
+    cannot say. No paths asks nothing: `git status --` alone reads the whole tree."""
+    if not paths:
+        return set()
+    changed = _git_run(root, "status", "--porcelain", "-z", "--untracked-files=all", "--", *paths)
+    if changed.returncode != 0:
+        return None
+    return {entry[3:] for entry in changed.stdout.split("\0") if len(entry) > 3}
+
+
+def _lite_keep_differing(settled: list[str], differing: set[str] | None) -> list[str]:
+    # When Git cannot say, every settled path is staged: adding a file that equals
+    # HEAD stages nothing.
+    return [path for path in settled if differing is None or path in differing]
+
+
+def _lite_settled_differing(root: Path, rows) -> list[str]:
+    settled = _lite_settled(rows)
+    return _lite_keep_differing(settled, _lite_differing(root, settled))
 
 
 def _stream_aliases_path(stream: object, path: Path) -> bool:

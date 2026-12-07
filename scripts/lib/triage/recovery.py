@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -419,14 +420,47 @@ _SETTLED = {"verified"}
 _FORGE_SETTLED = {"verified", "unsettled"}
 
 
-def _attempt_log_settled(entries: Any, allowed: set[str]) -> bool:
+def _intent_pairing(entry: dict[str, Any]) -> tuple[str, ...] | None:
+    """What pairs a finalization attempt with its answer: its `intent_digest`."""
+    intent = entry.get("intent_digest")
+    return ("intent", intent) if isinstance(intent, str) else None
+
+
+def _tracker_pairing(entry: dict[str, Any]) -> tuple[str, ...] | None:
+    """What pairs a top-level tracker attempt with its answer (#1542).
+
+    The engine's tracker-create records carry no `intent_digest`: an attempt and
+    its answer share the `candidate_id` and `proposal_digest` it filed. Both must
+    be strings, so two entries missing them never pair. An entry that does carry
+    an `intent_digest` pairs by it, as every top-level log did before.
+    """
+    intent = _intent_pairing(entry)
+    if intent is not None:
+        return intent
+    candidate, proposal = entry.get("candidate_id"), entry.get("proposal_digest")
+    if isinstance(candidate, str) and isinstance(proposal, str):
+        return ("tracker", candidate, proposal)
+    return None
+
+
+def _attempt_log_settled(
+    entries: Any,
+    allowed: set[str],
+    pairing: Callable[[dict[str, Any]], tuple[str, ...] | None] = _intent_pairing,
+) -> bool:
     """Whether every attempt in a log is settled.
 
     The engine persists an `attempting` entry before each external call and a
     second entry with the call's outcome after it (#833), so an `attempting`
-    entry is settled only when the very next entry carries the same
-    `intent_digest` with a status in `allowed`. One left without that answer,
-    or answered by anything else, may still be in flight.
+    entry is settled only when the very next entry pairs with it and has a
+    status in `allowed`. One left without that answer, or answered by anything
+    else, may still be in flight. `pairing` names what pairs them: a
+    finalization attempt's `intent_digest` (the default), or for the top-level
+    tracker log `_tracker_pairing`.
+
+    A tracker create answered `failed` or `ambiguous` and then reconciled by a
+    later `resume` leaves three entries, the last `verified`. The middle one is
+    not settled by this rule, so such a run stays held.
     """
     if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
         return False
@@ -434,12 +468,12 @@ def _attempt_log_settled(entries: Any, allowed: set[str]) -> bool:
         if entry.get("status") in allowed:
             continue
         following = entries[index + 1] if index + 1 < len(entries) else None
-        intent = entry.get("intent_digest")
+        key = pairing(entry)
         if (
             entry.get("status") != "attempting"
             or following is None
-            or not isinstance(intent, str)
-            or following.get("intent_digest") != intent
+            or key is None
+            or pairing(following) != key
             or following.get("status") not in allowed
         ):
             return False
@@ -515,7 +549,7 @@ def _terminal_evidence(parsed: Any) -> dict[str, Any] | None:
         entries = parsed.get(name, [])
         if not isinstance(entries, list) or any(not isinstance(entry, dict) or entry.get("status") not in _SETTLED for entry in entries):
             return None
-    if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED):
+    if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED, _tracker_pairing):
         return None
     forge = parsed.get("finalization_operations")
     if not isinstance(forge, list) or not forge or any(not isinstance(entry, dict) for entry in forge):
@@ -755,7 +789,7 @@ def merged_sweep_shape(parsed: Any) -> dict[str, Any] | None:
         entries = parsed.get(name, [])
         if not isinstance(entries, list) or any(not isinstance(entry, dict) or entry.get("status") not in _SETTLED for entry in entries):
             return None
-    if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED):
+    if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED, _tracker_pairing):
         return None
     forge = parsed.get("finalization_operations")
     if not isinstance(forge, list) or any(not isinstance(entry, dict) for entry in forge):
