@@ -481,7 +481,7 @@ def _tracked_overlay(overlay_path: Path) -> list[str]:
     prefix = git("rev-parse", "--show-prefix")
     if prefix is None:
         return []
-    relative = prefix.stdout.decode(errors="replace").rstrip("\n") + overlay_path.name
+    relative = os.fsdecode(prefix.stdout).rstrip("\n") + overlay_path.name
     result = git("ls-files", "-z", "--", f":(top,icase,literal){relative}")
     if result is None:
         return []

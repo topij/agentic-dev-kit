@@ -404,7 +404,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "b5cfd221d9fac8da8fe8a439fe71a39efbf94c0e059ec98b105116f4278a7c0c"
+      "sha256": "04cc31408e11c9ed805747bd5c085235b5e84224864c1234d54ff6d671bc2ea2"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -717,7 +717,7 @@
     },
     "scripts/pr_watch.py": {
       "role": "engine",
-      "sha256": "0755539a13e57d2bf70702cdabb6c51396546eb2ebe3476c6c738bc954e53e8a"
+      "sha256": "65afa987821a47c6501a51e09b7c89697099b7b376389a2fd620aea7e1f22d87"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -841,7 +841,7 @@
     },
     "scripts/tests/test_kitconfig.py": {
       "role": "test",
-      "sha256": "e8a9e1cfe57ee9f3b7c5d5b156869086ef15f2cb942b464dfe7ecaf274e9bef2"
+      "sha256": "ec31144d9cf704a2f06579f13c2a2601d90adc4d4bd126dfbaabee9816dc51a0"
     },
     "scripts/tests/test_lane_launcher.py": {
       "role": "test",
@@ -885,7 +885,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "12465705a8c3cce141f0c84e5182ae6551d423c58c52797fe7d844c293f94790"
+      "sha256": "1a9f4559afce2795ca9280b872380a77e97f6113e2638a9216d4421547c96e80"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",

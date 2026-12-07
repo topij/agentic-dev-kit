@@ -1255,6 +1255,28 @@ def test_an_overlay_tracked_under_another_directory_case_is_refused(tmp_path):
         kitconfig.load_config(root / "config" / "dev-model.yaml")
 
 
+def test_an_overlay_under_a_directory_name_that_is_not_utf8_is_refused(tmp_path):
+    """The prefix Git prints is decoded with the filesystem encoding, so a
+    directory name that is not UTF-8 round-trips into the pathspec unchanged."""
+    import subprocess
+
+    root, git = _overlay_repo(tmp_path)
+    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        nested = root / os.fsdecode(b"sub\xff")
+        nested.mkdir()
+    except (OSError, UnicodeError) as exc:
+        pytest.skip(f"this filesystem refuses a name that is not UTF-8: {exc}")
+    (nested / "dev-model.yaml").write_text("project:\n  name: x\n", encoding="utf-8")
+    (nested / "dev-model.local.yaml").write_text("notify:\n  user_key: x\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(root), "add", "-f", str(nested / "dev-model.local.yaml")],
+        check=True, env=clean,
+    )
+    with pytest.raises(ValueError, match="tracked by Git"):
+        kitconfig.load_config(nested / "dev-model.yaml")
+
+
 def test_an_empty_git_directory_is_not_a_repository(tmp_path):
     """An empty `.git` directory is not a repository Git failed to read, so the
     overlay applies there as it does outside any repository."""

@@ -1,6 +1,6 @@
 ## The config reader refuses a local overlay that Git tracks
 
-CHANGED — gate semantics: Refresh `lib/kitconfig.py`. `load_config()` now refuses,
+BREAKING (gate semantics): Refresh `lib/kitconfig.py` and `pr_watch.py`. `load_config()` now refuses,
 with a `ValueError`, to apply `config/dev-model.local.yaml` when Git's index holds it
 in any letter case of its path, committed or staged in the default index. The overlay can set
 `systemize.operator_logins`, and a committed one would set it for every checkout of
@@ -12,3 +12,5 @@ gitdir is missing, or a `.git` directory that is not empty or cannot be listed),
 `git` refuses the overlay rather than applying it unchecked. If every engine now stops with `local config overlay is
 tracked by Git`, run `git rm --cached config/dev-model.local.yaml`, keep
 `config/*.local.yaml` in `.gitignore`, and commit that removal.
+`pr_watch.py` then warns and reads the review policy from the tracked file alone,
+rather than falling back to its built-in defaults.
