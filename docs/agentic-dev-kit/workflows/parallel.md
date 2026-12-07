@@ -329,7 +329,11 @@ never as zero. Each `--json` lane row also carries flat `tokens`, `cost_usd` and
 `subagent_tokens` for a budget or queue engine to read. Each is None when that source
 has no figures, and also when its sum is only a lower bound: a round of the lane that
 did not report that metric, or, for transcripts, a session, listing, transcript, line
-or token field that could not be read. It only reads; a per-lane budget is not implemented.
+or token field that could not be read. A sessions directory, or a lane entry in it,
+that receipt discovery cannot list is named in the report's `unlisted_dirs`, because
+its lanes are missing, and `--strict` then exits 1. A transcript listing that fails
+leaves that lane's transcript figure None instead, and is not named in `unlisted_dirs`.
+It only reads; a per-lane budget is not implemented.
 
 ### Joint wrap-up — the cockpit owns the handoff
 
