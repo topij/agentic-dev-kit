@@ -2079,16 +2079,51 @@ def _plan_merged_in_own_process(root: Path, read_back: dict | None) -> dict:
     return loads_exact(completed.stdout.strip().encode())
 
 
-def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
-    """Finalize to a pull request whose head then moved: the state `resume` cannot leave."""
+class _CreatingTracker:
+    """A tracker that files each approved payload as its own issue and reads it
+    back exactly, as `GitHubTrackerProvider` does on a clean create."""
+
+    def __init__(self) -> None:
+        self.created: list[dict] = []
+
+    def search(self, destination: dict, marker: str) -> list[dict]:
+        return []
+
+    def create(self, destination: dict, payload: dict) -> ProviderObservation:
+        number = 100 + len(self.created)
+        marker = next(line for line in payload["body"].splitlines() if "triage-payload:" in line)
+        record = {
+            "identifier": f"https://github.com/topij/agentic-dev-kit/issues/{number}",
+            "payload": payload, "payload_digest": digest(payload), "marker": marker, "destination": destination,
+        }
+        self.created.append(record)
+        return ProviderObservation("verified", {"number": number}, record, "created-and-read-back")
+
+
+def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int = 0) -> dict:
+    """Finalize to a pull request whose head then moved: the state `resume` cannot leave.
+
+    `filed` adds that many inbox blocks and approves each one, so the run files
+    a tracker ticket for each before it finalizes and its top-level `attempts`
+    log holds the engine's own `attempting`/`verified` pair per create (#1542).
+    """
     root = repository(tmp_path)
+    if filed:
+        inbox = root / "docs/kit-friction-log.md"
+        inbox.write_bytes(inbox.read_bytes() + b"".join(
+            f"\n- **Filed defect {index}.** detail {index}.\n".encode() for index in range(1, filed + 1)
+        ))
+        git(root, "commit", "-q", "-am", "add the blocks the run will file")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     state_root = tmp_path / "state-root"
     monkeypatch.setenv("DEVKIT_STATE_ROOT", str(state_root))
     draft_request, candidate_id = proposal_request(root)
     run("new", context="interactive", request=draft_request, start=root)
     state_path = state_root / "triage/triage-pipeline-state_live.json"
     presented = loads_exact(state_path.read_bytes())
-    request, context = approval(presented, f"archive {candidate_id}")
+    filed_ids = [item.candidate_id for item in parse((root / "docs/kit-friction-log.md").read_bytes())][-filed:] if filed else []
+    command = f"archive {candidate_id}" + (f"\napprove {' '.join(filed_ids)}" if filed_ids else "")
+    request, context = approval(presented, command)
     worktree = tmp_path / "isolated-finalize"
     shutil.copytree(root, worktree)
     branch = finalize_branch(presented)
@@ -2107,7 +2142,7 @@ def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     ])
     held = run(
         "resume", context="interactive", request={**request, "finalize": True, "worktree": str(worktree)},
-        start=root, approval_context=context, forge=forge,
+        start=root, approval_context=context, forge=forge, tracker=_CreatingTracker() if filed else None,
     )
     assert held["outcome"] == "operator-held"
     raw = state_path.read_bytes()
@@ -2115,7 +2150,7 @@ def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     assert state["phase"] == "forge-finalize"
     assert [(item["kind"], item["status"]) for item in state["finalization_operations"]][-1] == ("pr-watch", "ambiguous")
     return {
-        "root": root, "worktree": worktree, "state_path": state_path, "raw": raw, "commit": commit,
+        "root": root, "worktree": worktree, "state_path": state_path, "raw": raw, "commit": commit, "filed_ids": filed_ids,
         "fixed": fixed, "merged": {**pr_read_back, "headRefOid": fixed, "mergedAt": "2026-11-18T10:00:00Z", "merged": True},
     }
 
@@ -2181,6 +2216,63 @@ def test_recover_retires_a_stuck_sweep_whose_fixed_pull_request_merged(
     restarted = run("new", context="interactive", request={}, start=root)
     assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
     assert loads_exact(state_path.read_bytes())["phase"] == "reserved"
+
+
+# The keys of a top-level tracker attempt, as `_advance_tracker_batch` in
+# `triage/engine.py` writes them. It carries no `intent_digest`: an attempt and
+# its answer share `candidate_id` and `proposal_digest` (#1542).
+ENGINE_TRACKER_ATTEMPT_KEYS = {
+    "candidate_id", "decision", "destination", "marker", "proposal_digest", "read_back",
+    "response", "returned_identifier", "search_read_back", "status", "verified_route",
+}
+
+
+@pytest.mark.evidence
+def test_recover_retires_a_stuck_sweep_that_filed_tracker_tickets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1542: a stuck sweep that filed tickets is in the #1474 shape. Its
+    top-level `attempts` log, written by the engine itself (#837), pairs each
+    create by `candidate_id` and `proposal_digest`, never by `intent_digest`."""
+    from triage.recovery import merged_sweep_shape
+
+    stuck = _stuck_sweep(tmp_path, monkeypatch, filed=6)
+    root, state_path, raw = stuck["root"], stuck["state_path"], stuck["raw"]
+    state = loads_exact(raw)
+    # The shape the engine writes, asserted so a writer change cannot turn this
+    # test green for another reason.
+    assert [(item["candidate_id"], item["status"]) for item in state["operations"]] == [
+        (candidate_id, "verified") for candidate_id in stuck["filed_ids"]
+    ]
+    attempts = state["attempts"]
+    assert [item["status"] for item in attempts] == ["attempting", "verified"] * 6
+    assert all(set(item) == ENGINE_TRACKER_ATTEMPT_KEYS for item in attempts)
+    for attempting, answer in zip(attempts[::2], attempts[1::2], strict=True):
+        assert (attempting["candidate_id"], attempting["proposal_digest"]) == (answer["candidate_id"], answer["proposal_digest"])
+    assert [
+        (item["kind"], item["status"]) for item in state["finalization_operations"]
+    ] == [("branch-create", "verified"), ("commit", "verified"), ("push", "verified"), ("pull-request", "verified"), ("pr-watch", "ambiguous")]
+    assert merged_sweep_shape(state) == {
+        "pull_request": stuck["merged"]["url"], "branch": stuck["merged"]["headRefName"], "engine_head": stuck["commit"],
+    }
+    sweep = _land_fixed_sweep(stuck)
+    planned = _plan_merged_in_own_process(root, stuck["merged"])
+    assert planned["detail"] == "merged sweep state captured for retirement"
+    plan = planned["recovery_plan"]
+    assert plan["action_core"]["action"] == "retire-merged-sweep-state"
+    evidence = plan["action_core"]["merged_sweep_evidence"]
+    assert evidence["merge_commit"] == sweep
+    assert sorted(evidence["swept_candidates"]) == sorted(["TRI-01", *stuck["filed_ids"]])
+    assert state_path.read_bytes() == raw
+    core_digest = plan["action_core_digest"]
+    supplied = {"decision": "approve", "source": "current-session", "approver_identity": "operator", "core_digest": core_digest}
+    context = ApprovalContext("current-session", "operator", {"decision": "approve", "approver_identity": "operator", "core_digest": core_digest})
+    forge = FakeForge([])
+    forge.pull_request_read_back = stuck["merged"]
+    recovered = run("recover", context="interactive", request={"recovery_approval": supplied}, start=root, approval_context=context, forge=forge)
+    assert recovered["outcome"] == "operator-held"
+    assert loads_exact(state_path.read_bytes())["kind"] == "recovered-safe-to-restart"
+    assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
 
 
 @pytest.mark.evidence

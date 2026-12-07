@@ -18458,8 +18458,9 @@ def test_commit_contains_directory_close_exceptions_after_replace(
     assert escaped is None, f"post-publication close exception escaped: {escaped!r}"
 
 
+@pytest.mark.parametrize("fchown", ["refused", "silently-ignored"])
 def test_ownership_that_cannot_be_carried_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fchown: str
 ) -> None:
     """The module states this as a guarantee; deleting it cost no test.
 
@@ -18467,16 +18468,21 @@ def test_ownership_that_cannot_be_carried_is_refused(
     with `pass`. Survived the full suite, while the docstring promises ownership
     "is refused, rather than silently reassigning the document to whoever ran the
     tool". Reached here by making `fchown` fail rather than by needing a
-    differently-owned file, which no unprivileged test can create.
+    differently-owned file, which no unprivileged test can create. A `fchown`
+    that returns without changing the owner is refused too: the temp file's
+    ownership is read back after it (#1537).
     """
     aw = _atomic_write()
     target = tmp_path / "doc.md"
     target.write_text("original\n", encoding="utf-8")
 
     real_stat = os.stat_result
-    monkeypatch.setattr(
-        os, "fchown", lambda *a: (_ for _ in ()).throw(PermissionError(1, "nope"))
-    )
+    if fchown == "refused":
+        monkeypatch.setattr(
+            os, "fchown", lambda *a: (_ for _ in ()).throw(PermissionError(1, "nope"))
+        )
+    else:
+        monkeypatch.setattr(os, "fchown", lambda *a: None)
     # Make the carried ownership differ from ours so the fchown branch is taken.
     real_lstat = Path.lstat
 
@@ -18493,6 +18499,42 @@ def test_ownership_that_cannot_be_carried_is_refused(
 
     assert target.read_text(encoding="utf-8") == "original\n"
     assert not list(tmp_path.glob("*.devkit-tmp")), "the refusal leaked a temp"
+
+
+@pytest.mark.skipif(not hasattr(os, "fchown"), reason="needs POSIX ownership")
+def test_a_temp_that_takes_its_directorys_group_gets_the_targets_group(tmp_path: Path) -> None:
+    """#1537: a new file takes its directory's group on BSD and macOS, and in a
+    setgid directory on Linux. A target in this process's own primary group
+    must keep that group, so the check compares the temp file's own group,
+    not this process's ids.
+    """
+    aw = _atomic_write()
+    directory = tmp_path / "shared"
+    directory.mkdir()
+    for group in sorted(set(os.getgroups()) - {os.getgid()}):
+        try:
+            os.chown(directory, -1, group)
+        except OSError:
+            continue
+        break
+    else:
+        pytest.skip("this account belongs to no second group it can give a directory")
+    directory.chmod(0o2775)
+    probe = directory / "probe"
+    probe.write_text("", encoding="utf-8")
+    if probe.stat().st_gid != group:
+        pytest.skip("a new file here does not take its directory's group")
+    target = directory / "doc.md"
+    target.write_text("original\n", encoding="utf-8")
+    os.chown(target, -1, os.getgid())
+    target.chmod(0o640)
+
+    aw.stage_text(target, "published\n").commit()
+
+    published = target.stat()
+    assert target.read_text(encoding="utf-8") == "published\n"
+    assert published.st_gid == os.getgid(), "publishing moved the document into the directory's group"
+    assert stat.S_IMODE(published.st_mode) == 0o640
 
 
 def test_a_failed_open_leaves_no_temp_and_reports_its_real_cause(
