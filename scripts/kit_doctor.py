@@ -1289,6 +1289,8 @@ class Report:
     codex_models: dict = field(default_factory=dict)
     # Each compute map the panel's engines would refuse (#1184); advisory.
     compute_problems: list[str] = field(default_factory=list)
+    # Why a configured panel has no credential-free boundary (#1534); advisory.
+    lens_boundary_problem: str | None = None
 
     @property
     def drifted(self) -> list[FileStatus]:
@@ -3016,6 +3018,54 @@ def inspect_compute(config: dict) -> list[str]:
     return problems
 
 
+def inspect_lens_boundary(config: dict) -> str | None:
+    """Why a configured Claude panel has no credential-free boundary, or None.
+
+    A rendered lens definition grants Bash only, and `fallback-review-panel.md`
+    (*Credential-free reviewer execution*) counts a lens only when it runs inside
+    a boundary: the trusted host sandbox or an adopter's worker launcher. An
+    adopter with neither still gets definitions on regeneration, and every lens
+    then stops before its first command, so an upgrade turned a working panel
+    into an unavailable one with nothing saying so (#1534). This names that
+    before the definitions are regenerated.
+
+    It mirrors the configuration half of `panel_prompt.py --launch`'s choice:
+    an absolute `worker_launcher.claude`, or an empty one with a `host_sandbox`
+    that names a client version, read paths and command directories. It does
+    not check what that launch checks at run time (macOS, the running client
+    against the pin, the executable, `ANTHROPIC_API_KEY`), so a None here says
+    a boundary is configured, not that a launch will pass. Advisory, as the
+    lens definitions are.
+    """
+    roster = get(config, "review.fallback_panel.lenses", [])
+    if not isinstance(roster, list) or not roster:
+        return None
+    launcher = get(config, "review.fallback_panel.worker_launcher.claude", None)
+    if isinstance(launcher, str) and launcher and Path(launcher).is_absolute():
+        return None
+    sandbox = get(config, "review.fallback_panel.host_sandbox", None)
+    if launcher == "" and isinstance(sandbox, dict):
+        version = sandbox.get("claude_version")
+        if (isinstance(version, str) and version.strip()
+                and isinstance(sandbox.get("read_paths"), list) and sandbox["read_paths"]
+                and isinstance(sandbox.get("command_dirs"), list) and sandbox["command_dirs"]):
+            return None
+    if isinstance(launcher, str) and launcher:
+        launcher_text = f"worker_launcher.claude is {launcher!r}, not an absolute path"
+    elif launcher == "":
+        launcher_text = ("worker_launcher.claude is empty and host_sandbox does not name "
+                         "claude_version, read_paths and command_dirs")
+    else:
+        launcher_text = "neither worker_launcher.claude nor host_sandbox is configured"
+    return (
+        f"review.fallback_panel: {launcher_text}, so no credential-free boundary is "
+        "configured. Lens definitions grant Bash only, and each lens stops before its "
+        "first command: the fallback panel is unavailable until a boundary is set "
+        "(host_sandbox on macOS, or an absolute worker_launcher.claude). See "
+        "fallback-review-panel.md, *Credential-free reviewer execution*"
+    )
+
+
 def _lens_compute_value(compute: dict, key: str, runtime: str) -> str | None:
     if key not in compute:
         return None
@@ -3632,6 +3682,7 @@ def inspect(
         lens_definitions=inspect_lens_definitions(root, config, engines_dir),
         codex_models=inspect_codex_models(config),
         compute_problems=inspect_compute(config),
+        lens_boundary_problem=inspect_lens_boundary(config),
         narrative_rendered=narrative,
         narrative_missing=tuple(narrative_missing),
         baseline_trusted=trusted,
@@ -3989,6 +4040,8 @@ def render(report: Report) -> str:
         )
     for problem in report.compute_problems:
         lines.append(f"  ⚠ compute config: {problem} — the panel refuses it when it renders a prompt")
+    if report.lens_boundary_problem:
+        lines.append(f"  ⚠ lens boundary: {report.lens_boundary_problem}")
     if any(
         definition.state in ("missing", "stale", "unreadable")
         for definition in report.lens_definitions
@@ -6343,6 +6396,9 @@ def main(argv: list[str] | None = None) -> int:
                     # #1184. Advisory, as `lens_definitions` is: the refusal each
                     # malformed compute map would meet when a prompt is rendered.
                     "compute_problems": report.compute_problems,
+                    # #1534. Advisory: why the configured panel has no
+                    # credential-free boundary, or null when one is configured.
+                    "lens_boundary_problem": report.lens_boundary_problem,
                     "narrative_rendered": report.narrative_rendered,
                     # Both emitted, because a consumer cannot derive either from
                     # `files` alone: an all-`unchanged` report looks identical

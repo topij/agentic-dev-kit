@@ -8794,6 +8794,69 @@ def test_a_compute_problem_is_reported_without_changing_exit_status(tmp_path, ca
     assert "⚠ compute config: review.fallback_panel.verifier_compute.claude.effort is set" in capsys.readouterr().out
 
 
+_ROSTER = [{"name": "adversarial"}, {"name": "correctness"}]
+_SANDBOX = {"claude_version": "2.1.337", "read_paths": ["/usr"], "command_dirs": ["/usr/bin"]}
+
+
+@pytest.mark.parametrize("panel, reason", [
+    ({}, "neither worker_launcher.claude nor host_sandbox is configured"),
+    ({"worker_launcher": {"claude": None}, "host_sandbox": _SANDBOX},
+     "neither worker_launcher.claude nor host_sandbox is configured"),
+    ({"worker_launcher": {"claude": ""}},
+     "worker_launcher.claude is empty and host_sandbox does not name"),
+    ({"worker_launcher": {"claude": ""}, "host_sandbox": {**_SANDBOX, "claude_version": " "}},
+     "worker_launcher.claude is empty and host_sandbox does not name"),
+    ({"worker_launcher": {"claude": ""}, "host_sandbox": {**_SANDBOX, "command_dirs": []}},
+     "worker_launcher.claude is empty and host_sandbox does not name"),
+    ({"worker_launcher": {"claude": "bin/launch"}},
+     "worker_launcher.claude is 'bin/launch', not an absolute path"),
+    # A Codex launcher is no boundary for the Claude definitions the doctor renders.
+    ({"worker_launcher": {"claude": "", "codex": "/opt/worker/codex"}},
+     "worker_launcher.claude is empty and host_sandbox does not name"),
+])
+def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
+    """#1534: lens definitions grant Bash only, so without a boundary every lens
+    stops before its first command, and an upgrade regenerated them silently."""
+    problem = kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}})
+    assert problem is not None and reason in problem, problem
+    assert "fallback panel is unavailable until a boundary is set" in problem
+
+
+@pytest.mark.parametrize("panel", [
+    {"worker_launcher": {"claude": "/opt/worker/claude"}},
+    {"worker_launcher": {"claude": ""}, "host_sandbox": _SANDBOX},
+])
+def test_a_configured_boundary_is_not_reported(panel):
+    assert kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}}) is None
+
+
+def test_no_roster_means_no_panel_to_report_on():
+    assert kit_doctor.inspect_lens_boundary({}) is None
+    assert kit_doctor.inspect_lens_boundary({"review": {"fallback_panel": {"lenses": []}}}) is None
+
+
+def test_the_kits_own_config_names_a_boundary():
+    """The kit runs its panel through the host sandbox, so its config must not warn."""
+    config = kit_doctor.load_config(Path(__file__).resolve().parents[2] / "config/dev-model.yaml")
+    assert kit_doctor.inspect_lens_boundary(config) is None
+
+
+def test_a_missing_boundary_is_reported_without_changing_exit_status(tmp_path, capsys):
+    root = _fake_repo(tmp_path / "repo")
+    config_path = root / "config/dev-model.yaml"
+    config_path.write_text(config_path.read_text() +
+        "review:\n  fallback_panel:\n    lenses:\n      - name: adversarial\n")
+    manifest = _manifest({"scripts/check_doc_budget.py": kit_doctor.sha256_of(root / "scripts/check_doc_budget.py")})
+    _write(root / "kit-manifest.json", json.dumps(manifest))
+    assert kit_doctor.main(["--root", str(root), "--json"]) == 0
+    problem = json.loads(capsys.readouterr().out)["lens_boundary_problem"]
+    assert "no credential-free boundary is configured" in problem
+    assert kit_doctor.main(["--root", str(root)]) == 0
+    assert "⚠ lens boundary: review.fallback_panel: neither" in capsys.readouterr().out
+
+
 # The lite install profile (#1320).
 
 

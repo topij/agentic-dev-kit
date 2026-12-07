@@ -1099,6 +1099,19 @@ is unavailable, report the regeneration gap and preserve existing definitions; d
 install a declined engine just to quiet the report. If the plan retains a locally
 patched generator, make that limitation explicit before judging its output.
 
+**Check the credential-free boundary before you render anything** (`#1534`). A generated
+definition grants Bash only, and a lens counts only when it runs inside a boundary:
+`review.fallback_panel.host_sandbox` with an empty `worker_launcher.claude`, or an
+absolute `worker_launcher.claude`. Run the refreshed doctor against the adopter root
+and read its `lens_boundary_problem` (`--json`) or its `⚠ lens boundary:` line. When it
+names a problem, regenerating turns every lens into one that stops before its first
+command, and the fallback panel becomes unavailable for every pull request that needs
+it. Tell the operator that before writing any definition. Say which keys are missing
+and that the panel stays unavailable until one boundary is configured, as
+[`fallback-review-panel.md`](../fallback-review-panel.md) *Credential-free reviewer
+execution* describes. Regenerate only on the operator's go-ahead; otherwise preserve the
+existing definitions and record the gap in the upgrade's report.
+
 For each configured lens, set `UPGRADE_LENS` to its name and `UPGRADE_PREVIEW_DIR` to
 an existing absolute, session-owned scratch directory outside the repository. Render
 a preview with the refreshed **installed** engine and an explicit adopter root:

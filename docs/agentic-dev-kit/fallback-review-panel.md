@@ -744,6 +744,11 @@ cockpit's attestation that the source is trusted. External contributions and Cod
 reviews use an adopter-provisioned disposable worker. An explicitly configured
 worker launcher takes precedence over the host route.
 
+`kit_doctor.py` names a configured lens roster with neither boundary under
+`lens_boundary_problem`, as advice that leaves its exit status alone, and `upgrade.md`
+asks the operator before regenerating definitions for one (`#1534`). It reads the
+configuration only; the launch checks below still decide whether a review starts.
+
 The host route reads `review.fallback_panel.host_sandbox` from the trusted
 installation's tracked configuration. Its `claude_version` pins the client that
 passed the live acceptance probes. Its `read_paths` allow installed system tools
