@@ -3224,6 +3224,50 @@ def test_attempt_log_is_settled_only_when_each_attempting_entry_is_answered(entr
     assert _attempt_log_settled(entries, _SETTLED) is settled
 
 
+def _tracker_attempt(candidate_id: str | None, proposal_digest: str | None, status: str) -> dict:
+    """A top-level tracker attempt as the engine writes it: no `intent_digest` (#1542)."""
+    entry = {"candidate_id": candidate_id, "decision": "file", "proposal_digest": proposal_digest, "status": status}
+    return {name: value for name, value in entry.items() if value is not None}
+
+
+@pytest.mark.parametrize(("entries", "settled"), [
+    ([_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "verified")], True),
+    ([
+        _tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "verified"),
+        _tracker_attempt("TRI-02", "p2", "attempting"), _tracker_attempt("TRI-02", "p2", "verified"),
+    ], True),
+    # An entry carrying an `intent_digest` still pairs by it, as before.
+    ([{"status": "attempting", "intent_digest": "d1"}, {"status": "verified", "intent_digest": "d1"}], True),
+    ([_tracker_attempt("TRI-01", "p1", "attempting")], False),
+    ([_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-02", "p1", "verified")], False),
+    ([_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p2", "verified")], False),
+    ([_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "failed")], False),
+    ([_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "ambiguous")], False),
+    ([_tracker_attempt(None, None, "attempting"), _tracker_attempt(None, None, "verified")], False),
+    ([_tracker_attempt("TRI-01", None, "attempting"), _tracker_attempt("TRI-01", None, "verified")], False),
+    ([{"status": "attempting", "candidate_id": 1, "proposal_digest": 2}, {"status": "verified", "candidate_id": 1, "proposal_digest": 2}], False),
+    ([
+        _tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-02", "p2", "attempting"),
+        _tracker_attempt("TRI-02", "p2", "verified"),
+    ], False),
+    # A create answered `ambiguous`, then reconciled by a later `resume`: the
+    # middle entry is not settled, so the run stays held (a documented limit).
+    ([
+        _tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "ambiguous"),
+        _tracker_attempt("TRI-01", "p1", "verified"),
+    ], False),
+])
+def test_tracker_attempt_log_pairs_by_candidate_and_proposal_digest(entries, settled: bool) -> None:
+    """#1542: a tracker attempt is answered by the next entry for the same
+    `candidate_id` and `proposal_digest`; a finalization log still needs its
+    `intent_digest`."""
+    from triage.recovery import _SETTLED, _attempt_log_settled, _tracker_pairing
+
+    assert _attempt_log_settled(entries, _SETTLED, _tracker_pairing) is settled
+    if any("intent_digest" not in entry for entry in entries if entry.get("status") == "attempting"):
+        assert _attempt_log_settled(entries, _SETTLED) is False
+
+
 def _engine_finished(change: str | None = None) -> dict:
     """The engine's finished layout: reviewed head under `archive_sweep`, the
     merge read-back as the last finalization operation, and no merge commit."""
@@ -3254,6 +3298,21 @@ def _engine_finished(change: str | None = None) -> dict:
         read_back["headRefOid"] = "abc"
     elif change == "unanswered-attempt":
         state["finalization_operations"][0]["attempts"].pop()
+    elif change in {"filed-tickets", "filed-ticket-unanswered"}:
+        # The engine's tracker creates: one `attempting`/`verified` pair per
+        # filed candidate, with no `intent_digest` (#1542).
+        identifiers = [f"https://github.com/example/project/issues/{number}" for number in (11, 12)]
+        state["operations"] = [
+            {**_tracker_attempt(f"TRI-0{index}", f"p{index}", "verified"), "returned_identifier": identifier}
+            for index, identifier in enumerate(identifiers, start=1)
+        ]
+        state["attempts"] = [
+            entry for index in (1, 2)
+            for entry in (_tracker_attempt(f"TRI-0{index}", f"p{index}", "attempting"), _tracker_attempt(f"TRI-0{index}", f"p{index}", "verified"))
+        ]
+        state["verified_tracker_identifiers"] = identifiers
+        if change == "filed-ticket-unanswered":
+            state["attempts"].pop()
     return state
 
 
@@ -3269,7 +3328,21 @@ def test_terminal_evidence_reads_the_engine_finished_layout() -> None:
     }
 
 
-@pytest.mark.parametrize("change", ["unmerged", "other-head", "no-reviewed-head", "short-reviewed-head", "unanswered-attempt"])
+def test_terminal_evidence_reads_an_engine_finished_run_that_filed_tickets() -> None:
+    """#1542: the finished-run route reads the top-level tracker log by
+    `candidate_id` and `proposal_digest` too."""
+    from triage.recovery import _terminal_evidence
+
+    evidence = _terminal_evidence(_engine_finished("filed-tickets"))
+    assert evidence is not None
+    assert evidence["verified_tracker_identifiers"] == [
+        "https://github.com/example/project/issues/11", "https://github.com/example/project/issues/12",
+    ]
+
+
+@pytest.mark.parametrize("change", [
+    "unmerged", "other-head", "no-reviewed-head", "short-reviewed-head", "unanswered-attempt", "filed-ticket-unanswered",
+])
 def test_terminal_evidence_refuses_an_unfinished_engine_layout(change: str) -> None:
     from triage.recovery import _terminal_evidence
 
@@ -3370,10 +3443,16 @@ def _write_live_state(
     return root, state_path, raw
 
 
+@pytest.mark.parametrize("attempts", ["settled-only", "tracker-pair"])
 def test_recover_retires_a_terminal_invalid_state_on_exact_approval_then_new_drafts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempts: str
 ) -> None:
-    root, state_path, raw = _write_live_state(tmp_path, monkeypatch, terminal_invalid_state())
+    state = terminal_invalid_state()
+    if attempts == "tracker-pair":
+        # The engine's own tracker create: paired by candidate and proposal
+        # digest, with no `intent_digest` (#1542).
+        state["attempts"] = [_tracker_attempt("TRI-01", "p1", "attempting"), _tracker_attempt("TRI-01", "p1", "verified")]
+    root, state_path, raw = _write_live_state(tmp_path, monkeypatch, state)
     blocked = run("new", context="interactive", request={}, start=root)
     assert blocked["outcome"] in {"operator-held", "hard-stop"}
     planned = plan_in_own_process(root)

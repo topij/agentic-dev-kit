@@ -469,7 +469,7 @@ review:
     # Host execution is available only with --trusted-source, on macOS.
     # Pin changes require repeating the live sandbox acceptance probes.
     host_sandbox:
-      claude_version: "2.1.329"
+      claude_version: "2.1.337"
       control_root: /private/tmp/dkr-{uid}
       max_control_path_bytes: 48
       # Use the actual developer tools, avoiding Apple's xcode-select shims.

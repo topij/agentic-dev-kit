@@ -327,13 +327,21 @@ def stage_text(
     temp = Path(temp_name)
     try:
         if existing is not None:
-            os.fchmod(fd, stat_module.S_IMODE(existing.st_mode))
-            if hasattr(os, "fchown") and (existing.st_uid, existing.st_gid) != (
-                os.getuid(),
-                os.getgid(),
-            ):
+            # Compare with the temp file itself, not with this process's ids: a
+            # new file takes its directory's group on BSD and macOS, and in a
+            # setgid directory on Linux, so a target in our own primary group
+            # can still get a temp in another (#1537). Ownership goes first,
+            # because a chown can clear the setuid and setgid mode bits.
+            temp_stat = os.fstat(fd)
+            wanted = (existing.st_uid, existing.st_gid)
+            if hasattr(os, "fchown") and wanted != (temp_stat.st_uid, temp_stat.st_gid):
                 try:
                     os.fchown(fd, existing.st_uid, existing.st_gid)
+                    temp_stat = os.fstat(fd)
+                    if wanted != (temp_stat.st_uid, temp_stat.st_gid):
+                        raise OSError(
+                            f"ownership read back as uid={temp_stat.st_uid}, gid={temp_stat.st_gid}"
+                        )
                 except OSError as exc:
                     raise AtomicWriteRefused(
                         f"cannot carry ownership of {target} "
@@ -341,6 +349,7 @@ def stage_text(
                         f"replacement file ({exc}); refusing rather than silently "
                         "reassigning the document."
                     ) from exc
+            os.fchmod(fd, stat_module.S_IMODE(existing.st_mode))
         else:
             os.fchmod(fd, _default_mode())
 
