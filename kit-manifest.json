@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "2dce4a6fe4c81e99c4a72243e6df971ddef8f80c92287e7cf8c20e3571bb201a"
+      "sha256": "5611a07924cf583c090d0b99d09c7592ea2a55fc71c1bbdd99f8c95c2786ca18"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -713,7 +713,7 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "529e3f7d83ebcf3783a32d63baf1c7529ebd3b91d63ec9a0749da3b7bc75cd3a"
+      "sha256": "7dbf828bca549e090e68b970b7c972f2a492bb0216765f573a93f2de1720f4e3"
     },
     "scripts/pr_watch.py": {
       "role": "engine",
@@ -873,7 +873,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "9753b856bf56868099ae33281059ea6afb6d11ef4675497cf1313b3e12901f0c"
+      "sha256": "ca753596abc334952bb28323097e5d5e509aa17f85fd3a73c789301c7f2be217"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
