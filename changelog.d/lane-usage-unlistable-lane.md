@@ -1,6 +1,6 @@
 ## lane_usage: a lane directory it cannot list is reported, and `--strict` fails on it
 
-CHANGED — report shape and gate semantics: Refresh `lane_usage.py` and the shared
+BREAKING (report shape, gate semantics): Refresh `lane_usage.py` and the shared
 `parallel.md`. Receipt discovery used a wildcard scan, which skips a lane directory it
 cannot list without a word, so the report looked complete with that lane missing and
 `--strict` could exit 0. The `--json` report now carries `unlisted_dirs`, a list of

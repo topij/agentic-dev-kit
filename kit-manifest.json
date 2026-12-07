@@ -112,7 +112,7 @@
     },
     "docs/agentic-dev-kit/workflows/parallel.md": {
       "role": "workflow",
-      "sha256": "d607c1f053cad1a2ccd191cc0668dae8b17be492f1edf04e4bcbb0d6296adcad"
+      "sha256": "d5c3cc3a8e0f2f81afe8ec258e869068f1d836ec114f4b721c33ac3f6a27e5a5"
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
