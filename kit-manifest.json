@@ -845,7 +845,7 @@
     },
     "scripts/tests/test_kitconfig.py": {
       "role": "test",
-      "sha256": "65fbddd02214a51264924fa06c93c34a5946873215d680ddb9546cec12c97582"
+      "sha256": "7b33029706f8be2dd241abcbb60542ed77f9e7fc01fceefba15b2ff044645a0b"
     },
     "scripts/tests/test_lane_launcher.py": {
       "role": "test",

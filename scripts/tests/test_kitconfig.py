@@ -622,6 +622,7 @@ def test_the_engine_scan_flags_each_way_a_test_names_an_engine():
         "double quotes": 'ENGINE_DIR / "@E"',
         "single quotes": "ENGINE_DIR / '@E'",
         "inside a longer string": 'run(["sh", "-c", "python3 @E --x"])',
+        "quoted inside a string": 'run(["sh", "-c", "python3 \'@E\'"])',
         "f-string piece": 'f"{ENGINE_DIR}/@E"',
         "lib/ traversal": 'ENGINE_DIR / "lib/../@E"',
         "shell engine": 'ENGINE_DIR / "@S"',
