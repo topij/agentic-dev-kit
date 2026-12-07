@@ -156,7 +156,7 @@
         "docs/agentic-dev-kit/workflows/triage-friction-log.md"
       ],
       "role": "workflow",
-      "sha256": "5e43ece940bda19fe94c0b04912d9fe72ced511c816b07dc7b8a3f7c5cbf7451"
+      "sha256": "7ef70152020bc13020b35f3359d83059bd5e9e61b4d8b67272e4a5761a996cec"
     },
     "docs/agentic-dev-kit/workflows/triage-friction-log/state-schema.md": {
       "required_by": [
@@ -632,7 +632,7 @@
         "scripts/triage_friction_log.py"
       ],
       "role": "engine",
-      "sha256": "e4d5a650fa64efbc3a9ec06156cca20ff9aca139bb89d9efbe64b77268a62f12"
+      "sha256": "469bd3174ae6041fd5436b660615b8ab4527fb9ddac444add13c9299b637e493"
     },
     "scripts/lib/triage/finalize.py": {
       "required_by": [
@@ -697,7 +697,7 @@
         "scripts/lib/triage/engine.py"
       ],
       "role": "engine",
-      "sha256": "f6cb8f6ac997afe354f50fc6461576574612c4699edf00ba924390c4dcc4b867"
+      "sha256": "57fd5fffc445f985e3eb2fb0ddbac0e0d145e76c0ccae79ece6904bd85edb6a5"
     },
     "scripts/lib/triage/storage.py": {
       "required_by": [
@@ -817,7 +817,7 @@
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
-      "sha256": "b1a05b4a5877113bf5be22383e65132f17e757efc4a102672d9972a8f9387ebd"
+      "sha256": "e03c4aff6812df517904c87ce3f1c3195fed5d15b6c69183acca4ea47f1b4069"
     },
     "scripts/tests/test_init_sh.py": {
       "role": "test",
@@ -1013,7 +1013,7 @@
     },
     "scripts/tests/test_triage_recovery.py": {
       "role": "test",
-      "sha256": "9592b619478d2af245bf5d0a555aa020cb32ccd3670e330445d0281d9fe0a018"
+      "sha256": "fc898a50b4ef04f5312a57aede00668f8278f9dd3a3e79598670bc49edeae69a"
     },
     "scripts/tests/test_triage_state.py": {
       "role": "test",
