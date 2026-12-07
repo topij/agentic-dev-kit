@@ -568,7 +568,20 @@ def _load_review_config(config_path: str | Path | None = None) -> ReviewConfig:
     try:
         from kitconfig import get, get_str_list, load_config
 
-        config = load_config() if config_path is None else load_config(config_path)
+        try:
+            config = load_config() if config_path is None else load_config(config_path)
+        except ValueError as exc:
+            # The local overlay was refused: unusable, or tracked by Git (#1538).
+            # `review.*` is not overlayable, so the tracked file alone holds the
+            # whole review policy. Read it without the overlay rather than fall
+            # back to built-in defaults, whose empty `review.bots` would drop a
+            # configured bot's pending-review blocker from the merge gate.
+            print(f"warning: {exc}", file=sys.stderr)
+            print("warning: reading the review policy without the local overlay", file=sys.stderr)
+            config = (
+                load_config(overlay=False) if config_path is None
+                else load_config(config_path, overlay=False)
+            )
         noise = get_str_list(config, "review.noise_markers", list(_DEFAULT_NOISE_MARKERS))
         unavailable = get_str_list(
             config,
@@ -655,13 +668,10 @@ def _load_review_config(config_path: str | Path | None = None) -> ReviewConfig:
         # engine run. Defaults are exactly right; stay quiet.
         return defaults
     except ValueError as exc:
-        # An unusable local config overlay. This branch used to `raise` — but
-        # `_load_review_config()` runs at MODULE IMPORT, so that killed even
-        # `--help` with a raw traceback, and contradicted kit_doctor's handler in
-        # the same change ("a config error reports cleanly"). Both panel lenses
-        # caught it. Warn distinctly instead: the overlay is operator-fixable and
-        # names itself, unlike the read failures below. It cannot narrow the review
-        # gate either — `review.*` is not overlayable.
+        # A config the reader refused even without the overlay (an overlay
+        # refusal is handled above, keeping the tracked review policy). This
+        # branch does not `raise`: `_load_review_config()` runs at MODULE IMPORT,
+        # so a raise killed even `--help` with a raw traceback.
         print(f"warning: {exc}", file=sys.stderr)
         print("warning: using pr_watch's built-in review defaults", file=sys.stderr)
         return defaults

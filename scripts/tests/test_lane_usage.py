@@ -305,6 +305,87 @@ def test_cli_json_text_and_strict_exit(tmp_path: Path) -> None:
     assert _run(*common, "--since", "not-a-date").returncode == 2
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list a mode-000 directory")
+def test_a_lane_directory_that_cannot_be_listed_is_reported_and_fails_strict(tmp_path: Path) -> None:
+    """#1536: a wildcard scan skips a directory it cannot list, so the report
+    looked complete and `--strict` passed on the readable lane's usage."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    _lane(sessions, "lane-a", usage=_usage(2, 3))
+    _lane(sessions, "lane-b", usage=_usage(5, 7))
+    hidden = sessions / "lane-b"
+    hidden.chmod(0)
+    try:
+        common = ["--sessions-dir", str(sessions), "--projects-root", str(projects)]
+        strict = _run(*common, "--strict", "--json")
+        assert strict.returncode == 1, strict.stdout
+        report = json.loads(strict.stdout)
+        assert [row["scope"] for row in report["lanes"]] == ["lane-a"]
+        assert [item["path"] for item in report["unlisted_dirs"]] == [str(hidden)]
+        assert "PermissionError" in report["unlisted_dirs"][0]["reason"]
+        text = _run(*common)
+        assert text.returncode == 0, text.stderr
+        assert f"  {hidden}: PermissionError" in text.stdout
+        assert "could not be listed" in text.stdout
+    finally:
+        hidden.chmod(0o755)
+    # Readable again: the scan is complete, and a lane with usage passes.
+    assert _run(*common, "--strict").returncode == 0
+
+
+def test_an_unlistable_sessions_directory_is_not_an_empty_scan(tmp_path: Path, monkeypatch) -> None:
+    """A failure listing the sessions directory itself is reported, not turned
+    into an empty list."""
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    real_scandir = os.scandir
+
+    def refuse(path):
+        if Path(path) == sessions:
+            raise PermissionError(13, "Permission denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(lane_usage.os, "scandir", refuse)
+    report = lane_usage.build_report(sessions, tmp_path / "projects")
+    assert report["lanes"] == []
+    assert report["unlisted_dirs"] == [{"path": str(sessions), "reason": "PermissionError: Permission denied"}]
+    monkeypatch.undo()
+    # The same directory, listable and empty: a scan that found nothing.
+    assert lane_usage.build_report(sessions, tmp_path / "projects")["unlisted_dirs"] == []
+
+
+def test_one_unreadable_entry_does_not_discard_the_other_lanes(tmp_path: Path) -> None:
+    """A symlink loop beside readable lanes is that entry's failure: the lanes
+    still list, and the loop is reported, so `--strict` fails on it."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    _lane(sessions, "lane-a", usage=_usage(2, 3))
+    _lane(sessions, "lane-b", usage=_usage(5, 7))
+    loop = sessions / "loop"
+    loop.symlink_to("loop")
+    strict = _run("--sessions-dir", str(sessions), "--projects-root", str(projects), "--strict", "--json")
+    assert strict.returncode == 1, strict.stdout
+    report = json.loads(strict.stdout)
+    assert sorted(row["scope"] for row in report["lanes"]) == ["lane-a", "lane-b"]
+    assert [item["path"] for item in report["unlisted_dirs"]] == [str(loop)]
+
+
+def test_entries_that_are_not_lanes_are_skipped_without_a_report(tmp_path: Path) -> None:
+    """A dot-directory, a stray file in the sessions directory and a file in a
+    lane that is not a launch receipt are neither lanes nor listing failures."""
+    sessions, projects = tmp_path / "sessions", tmp_path / "projects"
+    lane = _lane(sessions, "lane-a", usage=_usage(2, 3)).parent
+    (lane / "launch-receipt-x.json.bak").write_text("{", encoding="utf-8")
+    (sessions / "notes.txt").write_text("not a lane", encoding="utf-8")
+    hidden = sessions / ".cache"
+    hidden.mkdir()
+    hidden.chmod(0)
+    try:
+        report = lane_usage.build_report(sessions, projects)
+    finally:
+        hidden.chmod(0o755)
+    assert [row["scope"] for row in report["lanes"]] == ["lane-a"]
+    assert report["unlisted_dirs"] == []
+
+
 def test_cli_honours_devkit_sessions_dir(tmp_path: Path) -> None:
     sessions, projects = tmp_path / "sessions", tmp_path / "projects"
     _lane(sessions, "lane-a", usage=_usage(2, 3))
