@@ -795,21 +795,34 @@ def _require_writable_directory(directory: Path) -> None:
         raise TriageError(f"report directory is not writable: {directory}")
 
 
+# The receipt actions whose approval rests on `_sweep_landed`: the earlier run's
+# sweep reached the protected branch. `abandon-invalid-state` filed and swept
+# nothing, so a restart from its receipt has no sweep to be behind.
+_SWEPT_RECEIPT_ACTIONS = frozenset({"retire-terminal-invalid-state", MERGED_SWEEP_ACTION})
+
+
 def _require_candidates_on_protected_head(
-    settings: Settings, identity: dict[str, Any], candidates: list[Candidate]
+    settings: Settings, identity: dict[str, Any], candidates: list[Candidate], action: Any
 ) -> None:
     """Refuse a restart whose inbox holds a block the protected head's inbox does not (#1539).
 
-    A safe-restart receipt proves the previous run's sweep landed on the protected
+    It applies only to a receipt whose `action` is in `_SWEPT_RECEIPT_ACTIONS`
+    (`retire-terminal-invalid-state`, `retire-merged-sweep-state`), in either
+    mode. Such a receipt proves the previous run's sweep landed on the protected
     branch, not that the invoking checkout has it. The draft parses this
     checkout's inbox, so a checkout still behind that sweep would draft, and
-    file, the blocks it already filed. Compared by block digest: a checkout whose
-    every block is, byte for byte, a block of the head's inbox drafts as before.
-    A block's bytes run to the next entry or heading, so a block the head has since
-    appended an entry after, or moved, can read as changed and is then refused, as
-    the sweep would refuse it after the tracker creates (`sweep_groups` finds a
-    frozen block by its exact bytes). The check runs before anything is reserved, so a refusal
-    leaves the gate and the receipt as they were.
+    file, the blocks it already filed. An `abandon-invalid-state` receipt
+    restarts as any draft does.
+
+    A block is admitted by the sweep's own rule (`exact_sweep`): the head's inbox
+    holds the same bytes under the same `## <date>` heading. A checkout whose
+    every block is so held drafts as before. A block's bytes run to the next
+    entry or heading, so a block the head has since appended an entry after, or
+    moved under another heading, reads as changed and is refused, as the sweep
+    would refuse it after the tracker creates. A head inbox that does not parse
+    (a duplicate block, a heading that is not UTF-8) is refused too. The check
+    runs before anything is reserved, so a refusal leaves the gate and the
+    receipt as they were.
 
     `git show` gives the blob's bytes, not the checkout's, so a checkout whose Git
     converts line endings (`core.autocrlf`) is refused too. A run frozen from such
@@ -825,7 +838,7 @@ def _require_candidates_on_protected_head(
     `identity`, the local `refs/remotes/origin/<protected>`, without fetching,
     which is the ref the restart's sweep proof read.
     """
-    if not candidates:
+    if not candidates or action not in _SWEPT_RECEIPT_ACTIONS:
         return
     head = identity["protected_branch_head"]
     try:
@@ -840,8 +853,16 @@ def _require_candidates_on_protected_head(
             f"the friction log is absent at the protected branch head {head}",
             outcome="operator-held",
         )
-    on_head = {candidate.digest for candidate in parse(on_head_raw)}
-    missing = [candidate.candidate_id for candidate in candidates if candidate.digest not in on_head]
+    try:
+        on_head = {(block.raw, block.title) for block in parse(on_head_raw)}
+    except TriageError as exc:
+        raise TriageError(
+            f"the friction log at the protected branch head {head} does not parse: {exc}",
+            outcome="operator-held",
+        ) from exc
+    missing = [
+        candidate.candidate_id for candidate in candidates if (candidate.raw, candidate.title) not in on_head
+    ]
     if missing:
         raise TriageError(
             f"the friction log here holds {len(missing)} block(s) the protected branch head "
@@ -875,7 +896,9 @@ def _new_draft(
             raise TriageError("scheduled draft requires a configured notification target before reservation")
     identity = new_run_identity(settings, store.mode)
     if restart_receipt is not None:
-        _require_candidates_on_protected_head(settings, identity, candidates)
+        # `_restart_receipt` verified the envelope against the receipt's digest.
+        action = loads_exact(restart_receipt[2])["action_core"].get("action")
+        _require_candidates_on_protected_head(settings, identity, candidates, action)
     day = today_string()
     frozen_path = store.frozen_path(session=identity["session"], day=day)
     report_path = store.report_path(session=identity["session"], day=day, root=identity["repository_identity"]["root"])
