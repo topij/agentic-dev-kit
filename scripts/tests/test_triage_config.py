@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -17,6 +18,14 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 from triage.model import TriageError, load_settings  # noqa: E402
 from triage.storage import ArtifactStore  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=isolated_git_env(),
+    ).stdout.strip()
 
 
 def configured_repo(tmp_path: Path) -> Path:
@@ -26,8 +35,20 @@ def configured_repo(tmp_path: Path) -> Path:
     (root / "scripts").mkdir()
     (root / "scripts/triage_friction_log.py").write_text("# draft\n", encoding="utf-8")
     (root / "scripts/finalize_triage.py").write_text("# finalize\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
     return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `configured_repo` and `git` run Git on the fixture alone
+    (`conftest.hostile_git`)."""
+    def make() -> Path:
+        root = configured_repo(tmp_path)
+        git(root, "add", ".")
+        git(root, "commit", "-q", "-m", "fixture")
+        return root
+
+    hostile_git.build(make)
 
 
 def test_controlled_fixture_config_needs_no_optional_init_snapshot(tmp_path):
@@ -156,11 +177,6 @@ def test_supported_adopter_layout_creates_frozen_state(tmp_path, monkeypatch, la
     from triage.providers import FakeTracker
 
     repo = configured_repo(tmp_path)
-
-    def git(repo, *args):
-        return subprocess.run(
-            ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
-        ).stdout.strip()
 
     (repo / "docs").mkdir()
     (repo / "docs/kit-friction-log.md").write_bytes(b"# Log\n\n## 2026-01-02\n\n- **Active defect.** details.\n")

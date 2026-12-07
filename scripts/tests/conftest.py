@@ -36,8 +36,14 @@ and should still be caught if they write into the real ``state/``.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -141,6 +147,171 @@ def _hermetic_state_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 # import: importing an engine here would abort collection in a tree that declined it.
 # `test_panel_prompt.py` pins this copy to the engine's `_SAFE_PATH`.
 SAFE_PATH_PATTERN = r"[A-Za-z0-9._/-]+"
+
+
+# The identity a fixture repository commits under when the caller's own Git
+# configuration is out of reach (#1394).
+GIT_FIXTURE_IDENTITY = {
+    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+}
+
+
+def isolated_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """An environment in which a fixture's Git runs on the fixture alone (#1394).
+
+    Drops every inherited ``GIT_*`` variable: Git exports ``GIT_INDEX_FILE`` to
+    the hooks it runs, so a hook-driven pytest run would otherwise point a
+    fixture's ``git add`` at the caller's index, and an exported ``GIT_DIR``
+    would send every command to the enclosing repository. Reads no global or
+    system configuration, so a developer's ``commit.gpgsign`` cannot prompt or
+    fail a fixture commit and their ``core.hooksPath`` cannot replace the hooks a
+    fixture installs under ``.git/hooks``. Supplies an identity in their place.
+    ``base`` defaults to ``os.environ``.
+    """
+    source = os.environ if base is None else base
+    env = {key: value for key, value in source.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **GIT_FIXTURE_IDENTITY)
+    return env
+
+
+@pytest.fixture
+def isolate_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put ``isolated_git_env`` in the test's ``os.environ``.
+
+    Every Git that inherits the process environment then gets it, the engine's
+    included, except the engine calls that pass ``without_git_environment()``
+    (``scripts/lib/triage/model.py``, ``storage.py``, ``recovery.py``): that
+    drops every ``GIT_*`` variable, this fixture's ``GIT_CONFIG_*`` and identity
+    among them, so those calls read the caller's global and system
+    configuration as they would outside a test. They are read-only. A module opts in with ``pytestmark = pytest.mark.usefixtures("isolate_git")``.
+    A test can still set a hostile variable afterwards to check that the code
+    under test ignores it; fixture helpers that pass ``isolated_git_env()``
+    explicitly ignore it too.
+    """
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    for key, value in isolated_git_env({}).items():
+        monkeypatch.setenv(key, value)
+
+
+def _tree_digest(root: Path) -> dict[str, str]:
+    return {
+        str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "dir"
+        for path in sorted(root.rglob("*"))
+    }
+
+
+@dataclass(frozen=True)
+class HostileGit:
+    """What ``hostile_git`` planted, and the check a fixture helper must pass under it."""
+
+    root: Path
+    decoy: Path
+    evidence: Path
+    template: Path
+    real_git: str
+
+    def ran(self) -> list[str]:
+        """What the hostile configuration ran: its hooks, its signer and its trace2 target."""
+        return sorted(path.name for path in self.evidence.iterdir())
+
+    def build(self, make: Callable[[], Path | None]) -> Path | None:
+        """Run ``make``, a fixture helper, and fail unless its Git ran on the fixture alone."""
+        before = _tree_digest(self.decoy)
+        try:
+            built = make()
+        except subprocess.CalledProcessError as error:
+            pytest.fail(f"fixture Git failed under the hostile environment: {error.stderr!r}; hostile ran: {self.ran()}")
+        assert self.ran() == [], f"the hostile configuration reached fixture Git: {self.ran()}"
+        leaked = [path for path in self.root.rglob(HOSTILE_TEMPLATE_FILE) if self.template not in path.parents]
+        assert leaked == [], f"fixture Git initialised from the hostile init.templateDir: {leaked}"
+        assert _tree_digest(self.decoy) == before, "fixture Git wrote to the repository the caller's GIT_DIR names"
+        if built is not None:
+            identity = subprocess.run(
+                [self.real_git, "-C", str(built), "log", "-1", "--format=%an <%ae>%n%cn <%ce>"],
+                capture_output=True, text=True, env=isolated_git_env(),
+            )
+            if identity.returncode == 0:
+                fixture = f"{GIT_FIXTURE_IDENTITY['GIT_AUTHOR_NAME']} <{GIT_FIXTURE_IDENTITY['GIT_AUTHOR_EMAIL']}>"
+                assert identity.stdout.split("\n")[:2] == [fixture, fixture], identity.stdout
+        return built
+
+
+HOSTILE_TEMPLATE_FILE = "hostile-template"
+
+
+@pytest.fixture
+def hostile_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HostileGit:
+    """Plant the caller environment a fixture's Git must ignore (#1394, #1557).
+
+    - ``GIT_DIR``, ``GIT_WORK_TREE`` and ``GIT_INDEX_FILE`` name a decoy
+      repository, as a hook exports them.
+    - One hostile configuration is reachable four ways: ``$HOME/.gitconfig``,
+      ``$XDG_CONFIG_HOME/git/config``, an exported ``GIT_CONFIG_GLOBAL`` and an
+      exported ``GIT_CONFIG_SYSTEM``. Dropping the caller's ``GIT_*`` removes the
+      two variables but not the two files, so the files are what pin
+      ``GIT_CONFIG_GLOBAL`` in ``isolated_git_env``.
+    - The system configuration at Git's own path needs write access to that
+      path, so a ``git`` shim first on ``PATH`` sets ``GIT_CONFIG_SYSTEM`` to the
+      hostile file in every Git a fixture starts, after any environment the
+      fixture built, as a system file would apply. Git ignores it only under
+      ``GIT_CONFIG_NOSYSTEM``, so the shim pins that variable.
+    - ``EMAIL`` names a hostile identity, which Git falls back to without one.
+
+    The configuration sets ``core.hooksPath`` (hooks that record they ran),
+    ``commit.gpgsign`` with a signer that records and fails, ``init.templateDir``
+    (a template that leaves a marker file in every repository made from it), and
+    ``trace2.normalTarget``, which Git reads only from global and system
+    configuration and which records every Git command that reads it.
+    """
+    real_git = shutil.which("git")
+    assert real_git is not None
+    hostile = tmp_path / "hostile"
+    decoy = hostile / "decoy"
+    subprocess.run([real_git, "init", "-q", str(decoy)], check=True, capture_output=True, env=isolated_git_env())
+    evidence = hostile / "ran"
+    evidence.mkdir()
+    hooks = hostile / "hooks"
+    hooks.mkdir()
+    for name in ("pre-commit", "commit-msg", "post-commit", "post-checkout", "reference-transaction"):
+        (hooks / name).write_text(f"#!/bin/sh\necho ran >> '{evidence / name}'\n", encoding="utf-8")
+        (hooks / name).chmod(0o755)
+    signer = hostile / "gpg"
+    signer.write_text(f"#!/bin/sh\necho ran >> '{evidence / 'gpg'}'\nexit 1\n", encoding="utf-8")
+    signer.chmod(0o755)
+    template = hostile / "template"
+    template.mkdir()
+    (template / HOSTILE_TEMPLATE_FILE).write_text("hostile\n", encoding="utf-8")
+    config = (
+        f"[core]\n\thooksPath = {hooks}\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {signer}\n"
+        f"[init]\n\ttemplateDir = {template}\n[trace2]\n\tnormalTarget = {evidence / 'trace2'}\n"
+    )
+    home = hostile / "home"
+    (home / ".config" / "git").mkdir(parents=True)
+    (home / ".gitconfig").write_text(config, encoding="utf-8")
+    (home / ".config" / "git" / "config").write_text(config, encoding="utf-8")
+    global_config = hostile / "global-config"
+    global_config.write_text(config, encoding="utf-8")
+    system_config = hostile / "system-config"
+    system_config.write_text(config, encoding="utf-8")
+    shim = hostile / "bin"
+    shim.mkdir()
+    (shim / "git").write_text(
+        f"#!/bin/sh\nGIT_CONFIG_SYSTEM='{system_config}'\nexport GIT_CONFIG_SYSTEM\nexec '{real_git}' \"$@\"\n", encoding="utf-8"
+    )
+    (shim / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("EMAIL", "hostile@example.invalid")
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(decoy / ".git" / "hostile-index"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system_config))
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+    return HostileGit(tmp_path, decoy, evidence, template, real_git)
 
 
 @pytest.fixture

@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -40,6 +41,8 @@ from triage.model import (  # noqa: E402
 )
 from triage.outcome import disposition_fields  # noqa: E402
 from triage.providers import FakeForge, FakeTracker, ProviderObservation  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("isolate_git")
 
 
 def linked(root: Path, name: str) -> Path:
@@ -166,6 +169,15 @@ def clone_sharing_remote(root: Path, name: str) -> Path:
     git(clone, "config", "user.email", "test@example.invalid")
     git(clone, "config", "user.name", "Test")
     return clone
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `linked` and `clone_sharing_remote` run Git on the fixture
+    alone (`conftest.hostile_git`). Their Git is `test_triage_engine.git`."""
+    root = hostile_git.build(lambda: repository(tmp_path))
+    assert root is not None
+    hostile_git.build(lambda: linked(root, "member"))
+    hostile_git.build(lambda: clone_sharing_remote(root, "clone"))
 
 
 @pytest.mark.parametrize("foreign", ["unrelated-clone", "changed-remote"])
@@ -420,7 +432,11 @@ def test_configuration_variables_still_apply_to_the_recorded_remote(
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "url.git@github.com:.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-    assert current(root)["remote"] == git(root, "remote", "get-url", "origin")
+    # Git with the caller's environment, these variables included; `git` drops them.
+    as_git_reports = subprocess.run(
+        ["git", "-C", str(root), "remote", "get-url", "origin"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert current(root)["remote"] == as_git_reports
     assert current(root)["remote"] == "git@github.com:example/project.git"
 
 

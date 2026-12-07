@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -20,6 +21,8 @@ from datetime import date  # noqa: E402
 from triage.canonical import digest  # noqa: E402
 from triage.model import TriageError, tracker_payload_matches  # noqa: E402
 from triage.providers import GitHubForge, GitHubIssues, LinearIssues  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("isolate_git")
 
 DESTINATION = {"backend": "github-issues", "host": "github.com", "repository": "owner/repo", "project": "owner/repo"}
 MARKER = "<!-- triage-payload:session:TRI-01:" + "a" * 64 + " -->"
@@ -1098,16 +1101,16 @@ def test_malformed_successful_pull_request_json_is_a_canonical_provider_hold(tmp
 
 
 def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=isolated_git_env()).stdout.strip()
 
 
 @pytest.mark.parametrize("leftover", [None, "local-branch", "worktree", "remote-branch"])
 def test_branch_create_absence_reads_the_real_repository(tmp_path: Path, leftover: str | None) -> None:
     """Each thing a failed branch-create could have left is read from git and the filesystem."""
     origin = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, env=isolated_git_env())
     repo = tmp_path / "repo"
-    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True, env=isolated_git_env())
     _git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "base")
     _git(repo, "push", "-q", "origin", "HEAD:main")
     branch, worktree = "chore/triage-2099-01-01", tmp_path / "sweep"
@@ -1126,7 +1129,7 @@ def test_branch_create_absence_reads_the_real_repository(tmp_path: Path, leftove
 
 def test_branch_create_absence_holds_when_the_remote_cannot_be_read(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=isolated_git_env())
     _git(repo, "remote", "add", "origin", str(tmp_path / "missing.git"))
     with pytest.raises(TriageError, match="remote branch read-back failed"):
         GitHubForge(repo).authority("branch-create-absent", {"branch": "b", "worktree": str(tmp_path / "w")})
@@ -1135,7 +1138,7 @@ def test_branch_create_absence_holds_when_the_remote_cannot_be_read(tmp_path: Pa
 def test_branch_create_absence_holds_when_local_refs_cannot_be_read(tmp_path: Path) -> None:
     """An unreadable ref store is not proof the branch is absent."""
     repo = tmp_path / "repo"
-    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=isolated_git_env())
     _git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "base")
     _git(repo, "branch", "chore/triage-2099-01-01")
     _git(repo, "pack-refs", "--all")
@@ -1150,9 +1153,9 @@ def test_two_same_day_branch_creates_bound_to_distinct_sessions_do_not_collide(t
     fails; the exact same branch twice still collides, which is the failure
     `{session}` exists to avoid."""
     origin = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, env=isolated_git_env())
     repo = tmp_path / "repo"
-    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True, env=isolated_git_env())
     _git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "base")
     _git(repo, "push", "-q", "origin", "HEAD:main")
     base = _git(repo, "rev-parse", "HEAD")
@@ -1185,9 +1188,9 @@ def _pushed_sweep_branch(tmp_path: Path) -> tuple[Path, Path, str, str]:
     worktree, as branch-create, commit, and push leave it before its PR
     merges — the state `_sweep_cleanup` retires (#807)."""
     origin = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, env=isolated_git_env())
     repo = tmp_path / "repo"
-    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True, env=isolated_git_env())
     _git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "base")
     _git(repo, "push", "-q", "origin", "HEAD:main")
     base = _git(repo, "rev-parse", "HEAD")
@@ -1198,6 +1201,12 @@ def _pushed_sweep_branch(tmp_path: Path) -> tuple[Path, Path, str, str]:
     pushed_head = _git(worktree, "rev-parse", "HEAD")
     _git(worktree, "push", "-q", "-u", "origin", branch)
     return repo, worktree, branch, pushed_head
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `_pushed_sweep_branch`, through `_git`, runs Git on the
+    fixture alone (`conftest.hostile_git`)."""
+    hostile_git.build(lambda: _pushed_sweep_branch(tmp_path)[1])
 
 
 def _cleanup_intent(worktree: Path, branch: str, pushed_head: str) -> dict:
@@ -1214,7 +1223,7 @@ def test_sweep_cleanup_removes_clean_worktree_merged_branch_and_unchanged_remote
         "remote_branch": {"result": "removed", "reason": None},
     }
     assert not worktree.exists()
-    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True)
+    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True, env=isolated_git_env())
     assert local.returncode != 0
     remote = _git(repo, "ls-remote", "origin", f"refs/heads/{branch}")
     assert remote == ""
@@ -1232,14 +1241,14 @@ def test_sweep_cleanup_keeps_a_dirty_worktree_and_its_checked_out_branch(tmp_pat
     assert result["local_branch"]["result"] == "kept"
     assert result["remote_branch"]["result"] == "removed"
     assert worktree.exists()
-    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True)
+    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True, env=isolated_git_env())
     assert local.returncode == 0
 
 
 def test_sweep_cleanup_keeps_a_remote_branch_whose_head_moved(tmp_path: Path) -> None:
     repo, worktree, branch, pushed_head = _pushed_sweep_branch(tmp_path)
     intruder = tmp_path / "intruder"
-    subprocess.run(["git", "clone", "-q", "--branch", branch, str(tmp_path / "origin.git"), str(intruder)], check=True)
+    subprocess.run(["git", "clone", "-q", "--branch", branch, str(tmp_path / "origin.git"), str(intruder)], check=True, env=isolated_git_env())
     _git(intruder, "-c", "user.email=x@example.invalid", "-c", "user.name=X", "commit", "-q", "--allow-empty", "-m", "someone else's push")
     _git(intruder, "push", "-q", "origin", branch)
     observed = GitHubForge(repo).perform("sweep-cleanup", _cleanup_intent(worktree, branch, pushed_head))
@@ -1272,14 +1281,14 @@ def test_sweep_cleanup_never_touches_the_caller_checkout(tmp_path: Path) -> None
     assert all("caller checkout" in entry["reason"] for entry in result.values())
     # Nothing was touched: the branch this run pushed is still there, checked
     # out at the caller's own checkout.
-    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True)
+    local = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True, env=isolated_git_env())
     assert local.returncode == 0
     # The provider's own guard also refuses a path inside the caller's
     # checkout, and one that contains it, without reaching git.
     for conflicting in (repo / "nested", repo.parent):
         observed = GitHubForge(repo).perform("sweep-cleanup", _cleanup_intent(conflicting, branch, pushed_head))
         assert all("caller checkout" in entry["reason"] for entry in observed.read_back.values())
-    assert subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True).returncode == 0
+    assert subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, text=True, env=isolated_git_env()).returncode == 0
 
 
 def _skip_unless_case_insensitive(directory: Path) -> None:

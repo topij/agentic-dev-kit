@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 sys.path.insert(0, str(ENGINE_DIR / "lib"))
@@ -29,11 +30,16 @@ from triage.recovery import (  # noqa: E402
 )
 from triage.storage import ArtifactStore, observe  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def settings(tmp_path: Path) -> Settings:
     if not (tmp_path / ".git").exists():
-        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example/recovery.git"],
+            check=True, env=isolated_git_env(),
+        )
     paths = Paths(tmp_path, tmp_path / "inbox", tmp_path / "archive", tmp_path / "scripts", "state/triage/state_{mode}.json", "state/triage/gate_{mode}.lock", "state/triage/recovery_{mode}_{gate_digest}.json", "state/triage/frozen_{mode}_{date}_{session}.json", tmp_path / "reports", "reports/triage_{mode}_{date}_{session}.md")
     return Settings({}, "0" * 64, paths, "main", "chore/triage-{date}", "default", tmp_path / "draft", tmp_path / "finalize", "engine-backed", "subject", {}, {})
 
@@ -234,11 +240,27 @@ def test_gate_only_recovery_refuses_uncertain_live_owner_without_persisted_chang
 
 
 def _plain_git(cwd: Path, *args: str) -> str:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-        cwd=cwd, env=env, check=True, capture_output=True, text=True,
+        cwd=cwd, env=isolated_git_env(), check=True, capture_output=True, text=True,
     ).stdout.strip()
+
+
+@pytest.mark.parametrize("helper", ["settings", "_plain_git"])
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path, helper: str) -> None:
+    """#1394, #1557: `settings` and `_plain_git` (through `_repo_with_a_sweep`)
+    run Git on the fixture alone (`conftest.hostile_git`)."""
+    root = tmp_path / helper
+
+    def make() -> Path:
+        if helper == "settings":
+            root.mkdir()
+            settings(root)
+        else:
+            _repo_with_a_sweep(root)
+        return root
+
+    hostile_git.build(make)
 
 
 def _repo_with_a_sweep(root: Path) -> tuple[str, str]:
@@ -494,7 +516,7 @@ def test_the_restart_inbox_guard_fails_closed(tmp_path: Path, monkeypatch: pytes
     from triage.inbox import parse
 
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                     "commit", "-q", "--allow-empty", "-m", "head"], check=True, env=env)
     head = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], check=True, capture_output=True,
@@ -532,7 +554,7 @@ def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte
     from triage.inbox import parse, sweep_groups
 
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     head_raw = b"# Log\n\n## 2026-01-03\n\n- **Newer.** later.\n\n## 2026-01-02\n\n- **A.** x\n\n- **C.** y\n"
     current.paths.friction_log.write_bytes(head_raw)
     subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
@@ -565,7 +587,7 @@ def test_the_restart_inbox_guard_admits_only_blocks_the_head_holds_byte_for_byte
 
 def _commit_head_inbox(tmp_path: Path, raw: bytes):
     current = settings(tmp_path)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = isolated_git_env()
     current.paths.friction_log.write_bytes(raw)
     subprocess.run(["git", "-C", str(tmp_path), "add", "inbox"], check=True, env=env)
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid",

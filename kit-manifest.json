@@ -757,7 +757,7 @@
     },
     "scripts/tests/conftest.py": {
       "role": "test",
-      "sha256": "88fdbffa21ebd096883b067d1c2f6f0432d5462a939d7272876db9eb832c0398"
+      "sha256": "9c4a8a1db137d49b622747c03285cf91ddaa9446e45f386db0195c8142a1930d"
     },
     "scripts/tests/fixtures/codex_parallel_batch_expected.json": {
       "role": "repo-only",
@@ -817,7 +817,7 @@
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
-      "sha256": "e03c4aff6812df517904c87ce3f1c3195fed5d15b6c69183acca4ea47f1b4069"
+      "sha256": "cfba61e596a0682f7e159d1307e0bcdaded3d599c5c53a3d0216bb29d7e046a8"
     },
     "scripts/tests/test_init_sh.py": {
       "role": "test",
@@ -885,7 +885,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "1a9f4559afce2795ca9280b872380a77e97f6113e2638a9216d4421547c96e80"
+      "sha256": "4ca2cc3b99897d79ac4c35d017afe1bf3a7c48c040d211d2cd7cae03f828efdc"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",
@@ -977,23 +977,23 @@
     },
     "scripts/tests/test_triage_config.py": {
       "role": "test",
-      "sha256": "d9bed81061241ce513a24cac8457726d46b416ee3aec6fbd4a367f50d1216fe3"
+      "sha256": "e44b7c40d5f612af96407b484dc4ff3dc67601531f502cb8cdf0a130386f33ac"
     },
     "scripts/tests/test_triage_config_scope.py": {
       "role": "test",
-      "sha256": "adfade534abb3c4a8df64f97dd210f82b8eb24f5a4de5f318ef420244e82b883"
+      "sha256": "16726062b23b19d85b7767c1cd3911faae17b0a01c8d87339f4f0c7075b725c0"
     },
     "scripts/tests/test_triage_engine.py": {
       "role": "test",
-      "sha256": "127cb55925ef9f8ed13ea5d2f50621f9e953bb8b6a6ff84fceee82d2144f92bf"
+      "sha256": "af7e086e2866255c33725d53e8ac68fb4d4746d96a582fcec962da24c9f0d7e9"
     },
     "scripts/tests/test_triage_forge_reconcile.py": {
       "role": "test",
-      "sha256": "d6cbb38d2e900e22cf7a37bbbd740330a1b02dc96678e0de16eb15d87dbf065c"
+      "sha256": "bdc7202aa2a7b652ed4f34d9d41b2d05f12d2d6faa61c38555a387045f74dc8b"
     },
     "scripts/tests/test_triage_gate.py": {
       "role": "test",
-      "sha256": "61a65a81ba085ecfe28f104fea279a7384e2eeda3ef4f2fce576a2f25329d8e3"
+      "sha256": "9e03e7c636c3eaec61a8785735b963bf9c450c69453524058733d7550b144b3a"
     },
     "scripts/tests/test_triage_inbox.py": {
       "role": "test",
@@ -1001,7 +1001,7 @@
     },
     "scripts/tests/test_triage_inputs.py": {
       "role": "test",
-      "sha256": "548bcc4b2c66f6e60089436ce1af11eae53920808c915f6726750a6b7d324007"
+      "sha256": "c0be96c2cb949abb52b65b0d3e47f3ee9f2afde0e5f7ef2e8cd5ebfb124dc1af"
     },
     "scripts/tests/test_triage_outcome_receipts.py": {
       "role": "test",
@@ -1009,15 +1009,15 @@
     },
     "scripts/tests/test_triage_providers.py": {
       "role": "test",
-      "sha256": "e75a832c695007f00bb3bae1e46da506f157ceed4e7ca661a09c07f8bfb12149"
+      "sha256": "da8991e1eb6dcd7b3c5237e9ee5ba94f5eae4b5a408aa4695c3cdf29942d7235"
     },
     "scripts/tests/test_triage_recovery.py": {
       "role": "test",
-      "sha256": "fc898a50b4ef04f5312a57aede00668f8278f9dd3a3e79598670bc49edeae69a"
+      "sha256": "e053414677edbf184764da06cf0810183166c4d6f4a3a479d500e1357bd627af"
     },
     "scripts/tests/test_triage_state.py": {
       "role": "test",
-      "sha256": "850b8f1c720800293389a710275fc6cede20ce142e09ce7983851940ca3c4652"
+      "sha256": "0aba5b3f013442c3ee9d21e7307a93a597fbcc7d86ca6c49cb9f368aed202d62"
     },
     "scripts/tests/test_triage_symlinked_state_gate.py": {
       "role": "test",
@@ -1025,7 +1025,7 @@
     },
     "scripts/tests/test_triage_worktree_identity.py": {
       "role": "test",
-      "sha256": "0ee94eca466d2ee1050e559731adb39617cb3d816c2476d21181883a98ec2738"
+      "sha256": "0b80738f51e75af46c81afff1a2ed2c80fa12a544c43b9f2e2ba80aad9ce60b5"
     },
     "scripts/triage_friction_log.py": {
       "required_by": [

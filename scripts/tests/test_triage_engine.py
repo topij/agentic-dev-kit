@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -35,9 +36,11 @@ from triage.model import (  # noqa: E402
 )
 from triage.providers import FakeForge, FakeTracker, ProviderObservation  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=isolated_git_env())
     return result.stdout.strip()
 
 
@@ -61,6 +64,12 @@ def repository(tmp_path: Path, *, config_text: str | None = None) -> Path:
     git(root, "remote", "add", "origin", "https://github.com/example/project.git")
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `repository`, through `git`, runs Git on the fixture alone
+    (`conftest.hostile_git`)."""
+    hostile_git.build(lambda: repository(tmp_path))
 
 
 def request(root: Path) -> dict:
@@ -1430,10 +1439,10 @@ def test_resume_records_fast_forward_protected_head_without_changing_draft_ident
     state_path = state_root / "triage/triage-pipeline-state_live.json"
     before = loads_exact(state_path.read_bytes())
     (root / "advance").write_text("descendant\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "advance"], check=True)
-    subprocess.run(["git", "-C", str(root), "commit", "-m", "advance"], check=True, capture_output=True)
-    current = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", current], check=True)
+    git(root, "add", "advance")
+    git(root, "commit", "-m", "advance")
+    current = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", "refs/remotes/origin/main", current)
     authority = FakeForge([])
     authority.authority = lambda action, supplied: {
         "draft_head": supplied["draft_head"],

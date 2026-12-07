@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -53,9 +54,13 @@ from triage.model import (  # noqa: E402
 from triage.providers import FakeForge, ProviderObservation  # noqa: E402
 from triage.storage import ArtifactStore  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=isolated_git_env()
+    ).stdout.strip()
 
 
 def repository(
@@ -92,6 +97,15 @@ def repository(
     git(root, "remote", "add", "origin", "https://github.com/topij/agentic-dev-kit.git")
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394: `repository`, through `git`, runs Git on the fixture alone,
+    whatever the caller exported or configured (`conftest.hostile_git`)."""
+    root = hostile_git.build(lambda: repository(tmp_path))
+    assert root is not None
+    assert Path(git(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
+    assert git(root, "log", "--format=%s") == "fixture"
 
 
 def proposal_request(root: Path) -> tuple[dict, str]:
@@ -1696,7 +1710,7 @@ def test_a_restart_refuses_an_inbox_the_protected_head_does_not_hold(
     if checkout == "before-the-sweep":
         inbox.write_bytes(subprocess.run(
             ["git", "-C", str(root), "show", "HEAD^:docs/kit-friction-log.md"], check=True, capture_output=True,
-            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            env=isolated_git_env(),
         ).stdout)
     else:
         inbox.write_bytes(level + b"\n## 2099-01-01\n\n- **Local only.** never merged.\n")

@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _repo_layout import engine_dir, find_repo_root, triage_config_text  # noqa: E402
+from conftest import HostileGit, isolated_git_env  # noqa: E402
 
 ENGINE_DIR = engine_dir(Path(__file__))
 REPO_ROOT = find_repo_root(ENGINE_DIR)
@@ -33,6 +34,8 @@ from triage.storage import (  # noqa: E402
     quarantine_inode,
 )
 
+pytestmark = pytest.mark.usefixtures("isolate_git")
+
 
 def _triage_repository(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
@@ -48,14 +51,20 @@ def _triage_repository(tmp_path: Path) -> Path:
     (repo / "scripts").mkdir()
     (repo / "scripts/triage_friction_log.py").write_text("# engine\n", encoding="utf-8")
     (repo / "scripts/finalize_triage.py").write_text("# engine\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
-    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "fixture"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/example/project.git"], check=True)
-    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "fixture"], check=True, capture_output=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/example/project.git"], check=True, env=isolated_git_env())
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True, env=isolated_git_env())
     return repo
+
+
+def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGit, tmp_path: Path) -> None:
+    """#1394, #1557: `_triage_repository` runs Git on the fixture alone
+    (`conftest.hostile_git`)."""
+    hostile_git.build(lambda: _triage_repository(tmp_path))
 
 
 def test_saved_index_that_omits_historical_entry_is_refused_before_tracker_calls(
@@ -279,10 +288,10 @@ def test_observe_does_not_report_a_regular_file_ancestor_as_a_symlinked_parent(t
 def test_preflight_rejects_tracked_and_control_artifact_targets(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True, env=isolated_git_env())
     tracked = repo / "tracked-report.md"
     tracked.write_text("tracked", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "tracked-report.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "tracked-report.md"], check=True, env=isolated_git_env())
     with pytest.raises(TriageError, match="tracked by the repository"):
         preflight_artifacts([tracked], controls=[], repo=repo)
 
@@ -490,7 +499,7 @@ def test_preflight_reads_the_named_checkout_despite_an_inherited_git_dir(
 ) -> None:
     """Before, an inherited `GIT_DIR` naming another repository answered `ls-files`
     for it, and a tracked target read as untracked."""
-    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    clean = isolated_git_env()
     repo = tmp_path / "repo"
     other = tmp_path / "other"
     for root in (repo, other):
@@ -526,7 +535,7 @@ def test_preflight_refuses_a_target_git_cannot_check(tmp_path: Path, monkeypatch
 def test_preflight_refuses_a_target_when_git_reports_a_corrupt_index(tmp_path: Path) -> None:
     """`ls-files` exits 128 on a corrupt index. That is not "not tracked": before, a
     tracked target passed the guard this way."""
-    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    clean = isolated_git_env()
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, capture_output=True, env=clean)
@@ -555,7 +564,7 @@ def test_preflight_refuses_a_target_on_any_exit_but_zero_or_one(
 
 
 def test_preflight_passes_a_target_git_reports_untracked(tmp_path: Path) -> None:
-    clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    clean = isolated_git_env()
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, capture_output=True, env=clean)
