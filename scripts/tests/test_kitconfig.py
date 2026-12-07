@@ -406,85 +406,6 @@ def test_review_skipped_lives_only_in_unavailable_markers():
         assert "review skipped" in unavailable
 
 
-def test_check_doc_budget_handles_a_config_without_doc_budgets(tmp_path):
-    """The config reader is fail-loud by design (KeyError with no default), so
-    every engine that calls it must catch that too — otherwise a config missing
-    an optional-looking section crashes with a traceback instead of the intended
-    one-line error and exit 2. Caught post-merge on #16; the gap predated the
-    switch to kitconfig (devmodel_config.get was equally fail-loud)."""
-    import subprocess
-
-    cfg = tmp_path / "dev-model.yaml"
-    cfg.write_text("kit:\n  version: 2\npaths:\n  handoff: docs/handoff.md\n", encoding="utf-8")
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, str(ENGINE_DIR / "check_doc_budget.py"), "--config", str(cfg)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 2, result.stderr
-    assert "Traceback" not in result.stderr, result.stderr
-    assert "doc_budgets" in result.stderr
-
-
-def _run_doc_budget(tmp_path, config_text, *extra):
-    import subprocess
-
-    (tmp_path / "AGENTS.md").write_text("one\ntwo\nthree\n", encoding="utf-8")
-    cfg = tmp_path / "dev-model.yaml"
-    cfg.write_text(config_text, encoding="utf-8")
-    return subprocess.run(  # noqa: S603
-        [sys.executable, str(ENGINE_DIR / "check_doc_budget.py"), "--root", str(tmp_path), "--config", str(cfg), *extra],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def test_check_doc_budget_accepts_an_entry_without_archive_and_prints_its_remedy(tmp_path):
-    """#1176: an instruction file has no history file to sweep into, so its entry
-    omits `archive:`. Over budget, the warning is its remedy, not an archive sweep."""
-    config = 'doc_budgets:\n  - path: AGENTS.md\n    budget: 2\n    remedy: "fold rules under {budget} lines."\n'
-    result = _run_doc_budget(tmp_path, config)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "⚠ AGENTS.md is 3 lines (budget ~2): fold rules under 2 lines."
-    assert "archive" not in result.stdout
-
-    # An entry that names an archive keeps the sweep warning beside the archive-less one.
-    (tmp_path / "plan.md").write_text("a\nb\nc\n", encoding="utf-8")
-    mixed = config + '  - path: plan.md\n    budget: 2\n    archive: history.md\n    remedy: "sweep"\n'
-    both = _run_doc_budget(tmp_path, mixed)
-    assert both.returncode == 0, both.stderr
-    assert "plan.md" in both.stdout and "history.md" in both.stdout
-    assert "fold rules under 2 lines" in both.stdout
-
-    strict = _run_doc_budget(tmp_path, config, "--strict")
-    assert strict.returncode == 1, strict.stderr
-
-    under = _run_doc_budget(tmp_path, config.replace("budget: 2", "budget: 3"), "--quiet")
-    assert under.returncode == 0, under.stderr
-    assert under.stdout == ""
-
-
-def test_check_doc_budget_refuses_an_archive_key_with_no_value(tmp_path):
-    """An `archive:` written with no value is a typo; an archive-less entry omits the
-    key. Treating the empty value as archive-less would hide a broken narrative entry."""
-    for archive in ("archive:", 'archive: ""', 'archive: "  "'):
-        config = f'doc_budgets:\n  - path: AGENTS.md\n    budget: 2\n    {archive}\n    remedy: "x"\n'
-        result = _run_doc_budget(tmp_path, config)
-        assert result.returncode == 2, (archive, result.stdout)
-        assert "empty or non-string 'archive'" in result.stderr, archive
-    for archive in ("archive: false", "archive: 0"):
-        config = f'doc_budgets:\n  - path: AGENTS.md\n    budget: 2\n    {archive}\n    remedy: "x"\n'
-        result = _run_doc_budget(tmp_path, config)
-        assert result.returncode == 2, (archive, result.stdout)
-    for remedy in ("remedy:", 'remedy: ""', 'remedy: "   "', "remedy: 5"):
-        config = f"doc_budgets:\n  - path: AGENTS.md\n    budget: 2\n    {remedy}\n"
-        result = _run_doc_budget(tmp_path, config)
-        assert result.returncode == 2, (remedy, result.stdout)
-        assert "empty or non-string 'remedy'" in result.stderr, remedy
-
-
 # ── repo_root(): the marker walk, and its fallback ──────────────────────────
 #
 # `repo_root` had NO coverage at all before issue #60, which is how its
@@ -635,54 +556,83 @@ def test_repo_root_last_resort_when_neither_marker_exists(tmp_path: Path) -> Non
     assert kitconfig.repo_root(start) == tmp_path
 
 
-def test_archive_plan_sessions_reports_a_missing_config_instead_of_crashing(tmp_path: Path) -> None:
-    """The config-resolution handler must report, not raise.
+def _engine_names_outside_lib(source: str) -> set[str]:
+    """Every script name a non-docstring string literal in `source` carries,
+    other than a `lib/` module's.
 
-    `archive_plan_sessions.py` listed `yaml.YAMLError` in this handler's `except`
-    tuple with no `yaml` import. Python evaluates that tuple only when an
-    exception actually arrives, so EVERY failure on this path raised
-    `NameError: name 'yaml' is not defined` from inside the handler written to
-    report the error cleanly — masking the real cause. Found by the ruff pass
-    added alongside this test (F821); nothing in the suite covered it.
+    Read through `ast`, so single and double quotes, f-string pieces and a name
+    inside a longer string (`"python x.py --flag"`) all count, and prose in
+    comments and docstrings does not. A name with a `..` component is never
+    exempt, so `lib/../x.py` is flagged; a bare basename is exempt only when
+    `lib/` holds a file of that name.
 
-    Run from a copied tree with no `config/dev-model.yaml`: the script resolves
-    its root at import time, so an in-place run would find the kit's own config
-    and never reach the handler.
+    What it does not catch: a name assembled at run time (`"x" + ".py"`,
+    `Path(...).with_suffix(".py")`), an engine reached by `import` or
+    `importlib`, and an engine whose file is not `.py` or `.sh`. A test that
+    needs one of those to run an engine has to be caught in review.
     """
-    import subprocess
+    import ast
 
-    (tmp_path / "scripts" / "lib").mkdir(parents=True)
-    (tmp_path / ".git").mkdir()
-    # Every module the engine imports at load time. `atomic_write` joined this
-    # list with #164 — omit it and the copied tree tracebacks on the import
-    # rather than reaching the handler under test, which is a false pass waiting
-    # to become a false failure.
-    #
-    # SOURCE is engine-relative, DESTINATION is not, and the asymmetry is the
-    # point (#134): the synthetic tree is built at `scripts/` on purpose — it
-    # stands in for an adopter on the kit's default layout — while the bytes are
-    # read from wherever THIS repo keeps its engines. Reading the source at
-    # `REPO_ROOT / "scripts" / …` conflated the two and broke under
-    # `paths.engines: scripts/devkit`.
-    for rel in (
-        "archive_plan_sessions.py",
-        "lib/kitconfig.py",
-        "lib/atomic_write.py",
-        "lib/subprocess_runner.py",
-    ):
-        (tmp_path / "scripts" / rel).write_bytes((ENGINE_DIR / rel).read_bytes())
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    lib_dir = Path(kitconfig.__file__).parent
+    named = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            continue
+        if id(node) in docstrings:
+            continue
+        for token in node.value.split():
+            name = token.strip("\"'`,;:()[]{}")
+            if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:py|sh)", name):
+                continue
+            parts = name.split("/")
+            if ".." not in parts and (
+                "lib" in parts[:-1] or (len(parts) == 1 and (lib_dir / name).is_file())
+            ):
+                continue
+            named.add(name)
+    return named
 
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, str(tmp_path / "scripts" / "archive_plan_sessions.py"), "--dry-run"],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=tmp_path,
-    )
-    assert "NameError" not in result.stderr, result.stderr
-    assert "Traceback" not in result.stderr, result.stderr
-    assert result.returncode == 2, f"rc={result.returncode}\n{result.stderr}"
-    assert "could not resolve configured handoff paths" in result.stderr
+
+def test_this_file_runs_no_engine_an_adopter_can_decline():
+    """#1545: an adopter installs this file for the config overlay guards. A test
+    here that reads or runs another engine turns its suite red once that engine
+    is declined, so such a test lives in that engine's own test file instead.
+    Only `lib/` modules, which this file is about, may be named here. See
+    `_engine_names_outside_lib` for what the scan does not catch."""
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert _engine_names_outside_lib(source) == set()
+
+
+def test_the_engine_scan_flags_each_way_a_test_names_an_engine():
+    """The guard above passes on a scan that finds nothing, so this plants each
+    form it claims to catch and checks the scan reports it. The engine name is
+    assembled at run time, the one form the scan cannot see, so this file's own
+    scan does not flag it."""
+    engine = "check_doc_budget" + ".py"
+    planted = {
+        "double quotes": 'ENGINE_DIR / "@E"',
+        "single quotes": "ENGINE_DIR / '@E'",
+        "inside a longer string": 'run(["sh", "-c", "python3 @E --x"])',
+        "quoted inside a string": 'run(["sh", "-c", "python3 \'@E\'"])',
+        "f-string piece": 'f"{ENGINE_DIR}/@E"',
+        "lib/ traversal": 'ENGINE_DIR / "lib/../@E"',
+        "shell engine": 'ENGINE_DIR / "@S"',
+    }
+    for form, line in planted.items():
+        source = line.replace("@E", engine).replace("@S", "reconcile_sessions" + ".sh")
+        assert _engine_names_outside_lib(source), form
+    allowed = '"""@E in a docstring is prose."""\n# @E in a comment is prose\n'.replace("@E", engine)
+    allowed += 'ENGINE_DIR / "lib" / "kitconfig.py"\nx = "scripts/devkit/lib/kitconfig.py"\n'
+    assert _engine_names_outside_lib(allowed) == set()
 
 
 # ── Local config overlay ──────────────────────────────────────────────────────
