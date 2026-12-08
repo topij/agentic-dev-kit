@@ -14680,6 +14680,26 @@ def test_a_composed_deltas_disposition_names_the_carried_boundary() -> None:
     )
 
 
+def test_a_disposition_prints_the_carried_boundary_as_recorded() -> None:
+    """#1566 delta, correctness F1: the comment shows the value the coverage
+    recorded, not the engine's constant, and no line when nothing was recorded."""
+    pr_watch = _load_pr_watch()
+    malformed = {
+        "head": "h",
+        "source": "fallback:delta",
+        "coverage": {
+            "version": 1,
+            "full_parent": {"head": "p", "source": "fallback:panel", "boundary": "weird"},
+            "deltas": [],
+        },
+    }
+    body = pr_watch.disposition_body(malformed, "x")
+    assert "- boundary: weird, carried from the composed coverage" in body
+    assert "operator-authored" not in body
+    empty = {"head": "h", "source": "fallback:panel", "boundary": ""}
+    assert "- boundary:" not in pr_watch.disposition_body(empty, "x")
+
+
 _ROUTE_RECEIPT = {
     "head": "abc123",
     "source": "fallback:panel",

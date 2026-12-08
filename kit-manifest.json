@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "5b7001be0d1d3ee55e383f528d3bea5606629c0f132f074c841888f2f286fdfa"
+      "sha256": "6c4c0a422dac64eaadd0d801dbfff6d0e9a1e0e02f72feb87a74f1fca6356f1c"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -713,14 +713,14 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "8f158f3a6015920128fd0c2840cecbba365d2c4c6d9d3d66c4a0e8f28add2f7f"
+      "sha256": "6afd2301ae6020bee773840cdf0d230eb8a71da4a37242d57ddc9d044283625c"
     },
     "scripts/pr_watch.py": {
       "required_by": [
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "8940ad26ea1320e3319e5ccef6746212466b3f1fb527b222b278c063bc69cd34"
+      "sha256": "b4563388c05d8d086eb5e330f9dbcc43eb917afa53688de131c33d4eda2142c7"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -880,7 +880,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "81380baed9d4b6c201aa233ec14c315073bd07275bb3cd6fec2b0ede70eab8f3"
+      "sha256": "95215865996ea8c81e265d52361a6ba43c9013d161ab127ecbc02c0c36c05ee4"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
@@ -892,7 +892,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "aaaa7960ca2f47afa99f2e5bb3dd228aa62b5e7740e12287a44a0cdcd42c3ccc"
+      "sha256": "aaf010bcecdc27cd1cf3d3bc2cd529f1880458c94c1d874922bc84282078e5cd"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",

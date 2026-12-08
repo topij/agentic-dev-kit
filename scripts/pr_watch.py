@@ -4186,8 +4186,8 @@ def disposition_body(receipt: dict, disposition: str) -> str:
             *(
                 [f"- boundary: {_flat(receipt['boundary'])}"]
                 if receipt.get("boundary")
-                else [f"- boundary: {SUBSCRIPTION_BOUNDARY}, carried from the composed coverage"]
-                if _uses_subscription_route(receipt)
+                else [f"- boundary: {_flat(_carried_boundary(receipt))}, carried from the composed coverage"]
+                if _carried_boundary(receipt)
                 else []
             ),
             "",
@@ -5479,6 +5479,22 @@ def _uses_subscription_route(receipt: object) -> bool:
         coverage.get("deltas") if isinstance(coverage.get("deltas"), list) else []
     )
     return any(isinstance(entry, dict) and "boundary" in entry for entry in entries)
+
+
+def _carried_boundary(receipt: object) -> str:
+    """The first non-empty ``boundary`` a receipt's composed coverage recorded.
+
+    The disposition prints the recorded value, never the engine's constant, so a
+    malformed carried value (which the poll already refuses) is shown as written.
+    """
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("coverage"), dict):
+        return ""
+    coverage = receipt["coverage"]
+    deltas = coverage.get("deltas")
+    for entry in [coverage.get("full_parent")] + (deltas if isinstance(deltas, list) else []):
+        if isinstance(entry, dict) and isinstance(entry.get("boundary"), str) and entry["boundary"]:
+            return entry["boundary"]
+    return ""
 
 
 # The one-lens sources a standard PR's receipt may carry without a warning: its

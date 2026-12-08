@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -3217,6 +3218,24 @@ def test_an_unrunnable_route_check_refuses(monkeypatch):
     pp = _load()
     monkeypatch.setitem(sys.modules, "pr_watch", None)
     assert "could not run" in pp._route_check(9)
+
+
+@pytest.mark.parametrize("verdict", [None, "the author is not an operator login"])
+def test_the_route_check_returns_the_engines_verdict(monkeypatch, verdict):
+    """#1566 delta, adversarial F1: every other route test stubs _route_check, so
+    this one pins that it asks pr_watch's predicate and returns its answer."""
+    pp = _load()
+    asked = []
+
+    def check(pr):
+        asked.append(pr)
+        return verdict
+
+    monkeypatch.setitem(
+        sys.modules, "pr_watch", types.SimpleNamespace(check_subscription_route=check)
+    )
+    assert pp._route_check(9) == verdict
+    assert asked == [9]
 
 
 def test_the_route_is_refused_with_launch(capsys):

@@ -907,8 +907,13 @@ The route is for Claude only. It relies on the generated Claude lens definitions
 whose text allows the route when the launch prompt names it. A Codex cockpit has no
 equivalent and keeps the boundary requirement. That is the cockpit's rule: neither
 engine knows which runtime is calling it. Nor can a definition authenticate its
-prompt. It relaxes its stop on text naming the route, so the check above, at
-prompt assembly, is what keeps a non-qualifying pull request off the route.
+prompt. It relaxes its stop on text naming the route. The check at prompt
+assembly is what the engine does to keep a non-qualifying pull request off the
+route; a cockpit that writes a route prompt by hand skips it, and is caught only
+at `--record-review` and on every poll, after the lens has run. That check judges
+the pull request number alone: it does not bind the prompt's `--head` or `--root`
+to that pull request, so the cockpit must render the prompt for the pull request's
+own head in its own repository.
 
 **Running it.** The pull request must qualify before any lens reads its text.
 `panel_prompt.py --route subscription --pr <N>` applies the same check and refuses
