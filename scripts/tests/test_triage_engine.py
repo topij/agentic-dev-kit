@@ -202,6 +202,73 @@ def test_linear_approval_and_uncertain_create_resume_keep_frozen_authority(tmp_p
     assert loads_exact(state_path.read_bytes())["proposal_payloads"] == presented["proposal_payloads"]
 
 
+def test_a_session_held_by_kit_770fbe8_on_escaped_brackets_verifies_on_resume_without_a_create(tmp_path, monkeypatch):
+    """#1563: CUS-2063's shape. Linear accepted the create (`success`, an
+    identifier) and stored `[older, newer]` as `\\[older, newer\\]`, and the
+    bullets as `*`. Kit 770fbe8 compared bodies in list form alone, so it held the
+    operation `ambiguous`; that state, recorded by the real engine under the
+    770fbe8 comparison, must verify on the next resume with no second create."""
+    import triage.providers as triage_providers
+    from triage.model import _editor_list_form
+
+    def comparison_at_770fbe8(observed, approved):
+        if not isinstance(observed, dict) or not isinstance(observed.get("body"), str) or not isinstance(approved.get("body"), str):
+            return False
+        return (digest({**observed, "body": _editor_list_form(observed["body"])})
+                == digest({**approved, "body": _editor_list_form(approved["body"])}))
+
+    root = linear_repository(tmp_path)
+    state_root = tmp_path / "state-root"
+    monkeypatch.setenv("DEVKIT_STATE_ROOT", str(state_root))
+    supplied = request(root)
+    supplied["proposals"][0]["project"] = "Adopter"
+    supplied["proposals"][0]["body_without_marker"] = "Proposed change:\n\n- first\n\nOrder [older, newer] gives 2026-09-01; see `a[0]`."
+    transport = LinearTransport()
+    def escape_brackets(query, variables):
+        result = transport(query, variables)
+        if "TriageCreate(" in query:
+            issue = transport.issues[-1]
+            issue["description"] = (issue["description"].replace("\n- ", "\n* ")
+                                    .replace("[older, newer]", "\\[older, newer\\]"))
+        return result
+    tracker = LinearIssues(transport=escape_brackets, sleep=lambda _: None)
+    run("new", context="interactive", request=supplied, start=root, tracker=tracker)
+    state_path = state_root / "triage/triage-pipeline-state_live.json"
+    presented = loads_exact(state_path.read_bytes())
+    with monkeypatch.context() as at_770fbe8:
+        at_770fbe8.setattr(triage_engine, "tracker_payload_matches", comparison_at_770fbe8)
+        at_770fbe8.setattr(triage_providers, "tracker_payload_matches", comparison_at_770fbe8)
+        held = run("resume", context="interactive", request={"approval": approval_for(presented)}, start=root,
+                   tracker=tracker, approval_context=approval_context(presented), head_authority=FakeForge([]))
+    assert held["outcome"] == "operator-held"
+    recorded = loads_exact(state_path.read_bytes())
+    operation = recorded["operations"][0]
+    assert operation["status"] == "ambiguous"
+    assert operation["response"] == {"success": True, "issue": {"id": "issue", "identifier": "ADO-17"}}
+    stored = transport.issues[0]["description"]
+    assert "\\[older, newer\\]" in stored and "\n* first" in stored and "`a[0]`" in stored
+    assert [match["payload"]["body"] for match in operation["read_back"]["matches"]] == [stored]
+
+    def no_second_create(query, variables):
+        assert "TriageCreate(" not in query, "the resume must not create again"
+        return escape_brackets(query, variables)
+    tracker = LinearIssues(transport=no_second_create, sleep=lambda _: None)
+    resumed = run("resume", context="interactive", request={}, start=root, tracker=tracker, head_authority=FakeForge([]))
+    assert resumed["verified_tracker_identifiers"] == ["ADO-17"]
+    retained = loads_exact(state_path.read_bytes())
+    operation = retained["operations"][0]
+    assert operation["status"] == "verified"
+    assert operation["verified_route"] == "ambiguous-response-then-exact-read-back"
+    assert operation["response"] == {"success": True, "issue": {"id": "issue", "identifier": "ADO-17"}}
+    assert operation["read_back"]["payload"]["body"] == stored
+    assert retained["proposal_payloads"] == presented["proposal_payloads"]
+    assert sum("TriageCreate(" in q for q, _ in transport.calls) == 1
+    # The verified state, holding the tracker's own bytes, still loads and resumes.
+    again = run("resume", context="interactive", request={}, start=root, tracker=tracker, head_authority=FakeForge([]))
+    assert again["outcome"] != "hard-stop"
+    assert again["verified_tracker_identifiers"] == ["ADO-17"]
+
+
 def test_linear_ambiguous_create_reconciles_when_the_issue_differs_only_in_bullet_markers(tmp_path, monkeypatch):
     from http.client import IncompleteRead
 

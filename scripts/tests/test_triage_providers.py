@@ -1347,3 +1347,117 @@ def test_sweep_cleanup_guard_asks_the_predicate_the_engine_shares(tmp_path: Path
     assert asked == [(worktree.resolve(), repo.resolve())]
     assert {entry["result"] for entry in observed.read_back.values()} == {"kept"}
     assert worktree.exists()
+
+
+# The shape of CUS-2063 on 2026-12-08 (#1563): Linear returned a literal square
+# bracket outside code as `\[` / `\]`, and the bullets as `*`.
+BRACKETED = "Notes:\n\n- one\n\nOrder [older, newer] gives 2026-09-01; see `a[0]`.\n\n"
+BRACKETED_LINEAR = "Notes:\n\n* one\n\nOrder \\[older, newer\\] gives 2026-09-01; see `a[0]`.\n\n"
+
+
+def test_linear_escaped_brackets_outside_code_do_not_block_verification():
+    transport = LinearTransport()
+    def store_as(query, variables):
+        result = transport(query, variables)
+        if "TriageCreate(" in query:
+            transport.issues[-1]["description"] = BRACKETED_LINEAR + MARKER
+        return result
+    payload = {**linear_payload(), "body": BRACKETED + MARKER}
+    tracker = LinearIssues(transport=store_as, sleep=lambda _: None)
+    observed = tracker.create(LINEAR_DESTINATION, payload)
+    assert observed.status == "verified" and observed.verified_route == "created-and-read-back"
+    assert observed.read_back["payload"]["body"] == BRACKETED_LINEAR + MARKER
+    assert observed.read_back["payload_digest"] == digest({**payload, "body": BRACKETED_LINEAR + MARKER})
+    assert tracker.create(LINEAR_DESTINATION, payload).verified_route == "pre-existing-exact-match"
+    assert sum("TriageCreate(" in q for q, _ in transport.calls) == 1
+
+
+@pytest.mark.parametrize("approved, observed, matches", [
+    # A whole escaped pair outside code relaxes, on either side.
+    ("[x, y]", "\\[x, y\\]", True),
+    ("\\[x, y\\]", "[x, y]", True),
+    ("a [x] `b` c [y]", "a \\[x\\] `b` c \\[y\\]", True),
+    ("> [q]\n# [h]\n1. [o]\n- [l]", "> \\[q\\]\n# \\[h\\]\n1. \\[o\\]\n* \\[l\\]", True),
+    ("```\n[x]\n```\n[y]", "```\n[x]\n```\n\\[y\\]", True),
+    ("[a] (b) [c]", "\\[a\\] (b) \\[c\\]", True),
+    ("`a`` b` [x]", "`a`` b` \\[x\\]", True),
+    ("\\\\`a` [x]", "\\\\`a` \\[x\\]", True),
+    ("[x]\n\n<!-- triage-payload:m -->", "\\[x\\]\n\n<!-- triage-payload:m -->", True),
+    # Only a whole pair: one escaped bracket alone, a pair across lines, a
+    # pair holding a bracket, backtick or backslash, or a `\\[` whose backslash
+    # is itself escaped keeps its bytes.
+    ("[x", "\\[x", False),
+    ("x]", "x\\]", False),
+    ("[x](u)", "\\[x](u)", False),
+    ("[x\ny]", "\\[x\ny\\]", False),
+    ("[a [b] c]", "\\[a \\[b\\] c\\]", False),
+    ("[a `b` c]", "\\[a `b` c\\]", False),
+    ("[a [b]", "\\[a [b\\]", False),
+    ("\\[x]", "\\\\[x\\]", False),
+    ("[a\\]", "\\[a\\\\]", False),
+    # A link, an image or a reference is not a literal bracket; with no target
+    # after it, `![x]` is literal text like `[x]`.
+    ("see [docs](https://x.example/a)", "see \\[docs\\](https://x.example/a)", False),
+    ("![alt](https://x.example/i.png)", "!\\[alt\\](https://x.example/i.png)", False),
+    ("[a][b]", "\\[a\\][b]", False),
+    ("[a][]", "\\[a\\][]", False),
+    ("[a]: x", "\\[a\\]: x", False),
+    ("![x] y", "!\\[x\\] y", True),
+    # A link reference definition anywhere, in any container, stops the rule.
+    ("[a]: https://x.example\n\n[a]", "[a]: https://x.example\n\n\\[a\\]", False),
+    ("> [a]: https://x.example\n\n[a]", "> [a]: https://x.example\n\n\\[a\\]", False),
+    ("- [a]: https://x.example\n\n[a]", "- [a]: https://x.example\n\n\\[a\\]", False),
+    # So does raw text that can run across blank lines.
+    ("<!--\n\n[x]\n\n-->", "<!--\n\n\\[x\\]\n\n-->", False),
+    ("<pre>\n\n[x]\n\n</pre>", "<pre>\n\n\\[x\\]\n\n</pre>", False),
+    # A `<` anywhere in the run of lines (raw HTML, an autolink, a comment).
+    ("<http://e.x/[a]>", "<http://e.x/\\[a\\]>", False),
+    ("<a title=\"[x]\">", "<a title=\"\\[x\\]\">", False),
+    ("<!-- [x] -->", "<!-- \\[x\\] -->", False),
+    ("[x]\n<!-- m -->", "\\[x\\]\n<!-- m -->", False),
+    # Inside an inline code span, of any length, the bytes stay exact.
+    ("`[x]`", "`\\[x\\]`", False),
+    ("a `[x]` b", "a `\\[x\\]` b", False),
+    ("``a ` [x]``", "``a ` \\[x\\]``", False),
+    # A run of lines with a span that does not close on its own line relaxes
+    # nothing, whichever reading of the Markdown applies.
+    ("a ` [x]", "a ` \\[x\\]", False),
+    ("`a\n[x]`", "`a\n\\[x\\]`", False),
+    ("`x\n2. y [z]\n` w", "`x\n2. y \\[z\\]\n` w", False),
+    ("`a\nb [y] ` c `d` e`", "`a\nb \\[y\\] ` c `d` e`", False),
+    ("- a `b\n- [x] `c`", "- a `b\n- \\[x\\] `c`", False),
+    ("\\` [x] `", "\\` \\[x\\] `", False),
+    ("\\`a` [x]", "\\`a` \\[x\\]", False),
+    # A blank line ends the run, so the next run is judged alone.
+    ("`a\n\n[x]", "`a\n\n\\[x\\]", True),
+    # Fences: inside one the bytes stay exact, whatever its length or
+    # character; a fence marker anywhere in a run, or an indented line, stops it.
+    ("```\n[x]\n```", "```\n\\[x\\]\n```", False),
+    ("~~~~\n[x]\n```\n~~~~", "~~~~\n\\[x\\]\n```\n~~~~", False),
+    ("````\n[x]\n```\n[y]\n````", "````\n[x]\n```\n\\[y\\]\n````", False),
+    ("- a\n  ```\n  [x]\n  ```", "- a\n  ```\n  \\[x\\]\n  ```", False),
+    ("> ```\n> [x]\n> ```", "> ```\n> \\[x\\]\n> ```", False),
+    ("> ~~~\n> [x]\n> ~~~", "> ~~~\n> \\[x\\]\n> ~~~", False),
+    ("\t[x]", "\t\\[x\\]", False),
+    ("    [x]", "    \\[x\\]", False),
+    ("- a\n    [x]", "- a\n    \\[x\\]", False),
+    # Only a bracket pair's escape relaxes: other escapes, a doubled backslash
+    # and a removed bracket stay exact.
+    ("\\\\[x]", "\\\\\\[x\\]", True),
+    ("\\\\[x]", "\\[x]", False),
+    ("a \\* b", "a * b", False),
+    ("a \\_ b", "a _ b", False),
+    ("[x]", "x", False),
+    ("[x]", "\\[x\\] ", False),
+])
+def test_tracker_payload_matches_relaxes_only_an_escaped_bracket_outside_code(approved, observed, matches):
+    def payload(body):
+        return {"title": "t", "body": body, "project": "p", "labels": ["x"]}
+    assert tracker_payload_matches(payload(observed), payload(approved)) is matches
+    assert tracker_payload_matches(payload(approved), payload(observed)) is matches
+
+
+def test_tracker_payload_matches_keeps_an_escaped_bracket_in_the_title_exact():
+    def payload(title):
+        return {"title": title, "body": "b", "project": "p", "labels": ["x"]}
+    assert tracker_payload_matches(payload("\\[x\\]"), payload("[x]")) is False

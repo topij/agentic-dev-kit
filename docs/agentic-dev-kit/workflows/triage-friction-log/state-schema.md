@@ -187,15 +187,29 @@ phase are forbidden earlier.
   canonical `{title, body, project, labels}` as the tracker returned it, plus its
   independently recomputed digest. Verification requires the marker, destination, and
   identifier to match the operation, and the observed payload to equal the approved one
-  except in two list-layout changes Linear's editor makes, both judged outside fenced
-  code blocks. It returns every bullet as `*`, so `-`, `*` and `+` compare equal as an
+  except in the list-layout changes and the bracket escape Linear's editor makes, both
+  judged outside fenced code blocks. It returns every bullet as `*`, so `-`, `*` and `+` compare equal as an
   unordered-list marker. It puts an empty line between a paragraph line and a list item
   that follows it, so one empty line after any line with non-space content that is
   not a list item or fenced code (a heading, quote or ordered item counts) and
   before a list item compares equal to none; two empty lines, an
   empty line anywhere else, a whitespace-only line, and a fence delimiter line on
   either side stay exact. A fence counts only when opened within three spaces of the
-  margin, so a marker in indented or list-nested code is relaxed as well. That is what an *exact* tracker
+  margin, so a marker in indented or list-nested code is relaxed as well. It returns a
+  literal square bracket as `\[` or `\]` (#1563). An escaped pair `\[…\]` compares
+  equal to `[…]`, on either side, only where its line patterns find nothing that gives it a meaning: the pair
+  sits on one line, holds no bracket, backtick or backslash, its opening backslash is
+  not itself escaped, and it is followed by neither `(` nor `[`; it is outside fenced
+  code and outside every inline code span on its line; and the run of non-blank lines
+  holding it has every code span closed on its own line, no fence marker, no line
+  that starts with a tab or four spaces, and no `<`. A body holding `]:` anywhere (a link
+  reference definition can sit in any container), an HTML comment left open on its
+  line, or a processing instruction, declaration or `pre`, `script`, `style` or
+  `textarea` tag relaxes no bracket. A lone escaped bracket, and every other escape,
+  stays exact. The rule judges prose by line patterns, not by Markdown's container
+  structure, so it still relaxes a pair in code indented inside a list or quote, in a
+  fence opened on a list-marker or quote line once a blank line follows it, in a
+  task-list box, or in a URL (#1565). That is what an *exact* tracker
   match means throughout this workflow; any other difference leaves the attempt
   ambiguous. The complete decision plan plus its exact attempted
   operation prefix accounts for every approved tracker payload without cross-payload or duplicate

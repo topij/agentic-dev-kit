@@ -163,7 +163,7 @@
         "docs/agentic-dev-kit/workflows/triage-friction-log.md"
       ],
       "role": "workflow",
-      "sha256": "8a2b8e7debbf1254f34e4831af7ab5a5f7107dfd94f52c448ac936597be7677a"
+      "sha256": "be0d25efdff9f92ac4d578a8c2d4a8bc12230333b41e9bff1f2ce08747c82da9"
     },
     "docs/agentic-dev-kit/workflows/upgrade.md": {
       "role": "workflow",
@@ -673,7 +673,7 @@
         "scripts/triage_friction_log.py"
       ],
       "role": "engine",
-      "sha256": "00481650ac7146e997c5b2b597b8e0a1be444509ea1083ff6584bb539abc30a8"
+      "sha256": "31c9bf7b2e78764812efec2f6f53d665a48742d1c3b065a52b44ff180cf2e72c"
     },
     "scripts/lib/triage/outcome.py": {
       "required_by": [
@@ -989,7 +989,7 @@
     },
     "scripts/tests/test_triage_engine.py": {
       "role": "test",
-      "sha256": "af7e086e2866255c33725d53e8ac68fb4d4746d96a582fcec962da24c9f0d7e9"
+      "sha256": "f31467657179847114f1c858d1f34aae6a7fa7e7a95ade3f2d987a7d16acc796"
     },
     "scripts/tests/test_triage_forge_reconcile.py": {
       "role": "test",
@@ -1013,7 +1013,7 @@
     },
     "scripts/tests/test_triage_providers.py": {
       "role": "test",
-      "sha256": "da8991e1eb6dcd7b3c5237e9ee5ba94f5eae4b5a408aa4695c3cdf29942d7235"
+      "sha256": "b941ec6a9724f9ff5a06e1c20f7751d88418d5fca51527678baf7935584f7947"
     },
     "scripts/tests/test_triage_recovery.py": {
       "role": "test",
