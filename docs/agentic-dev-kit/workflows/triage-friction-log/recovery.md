@@ -320,7 +320,8 @@ bytes/digests, and filesystem observations. Never follow an unvalidated path fro
 malformed state; unresolved artifacts are named as unresolved. A valid captured state
 under a gate still owned by the current invocation leaves the state byte-identical,
 releases only that matching gate by normal teardown, and directs the operator to
-`resume`, unless it is a merged sweep that `retire-merged-sweep-state` below retires. A
+`resume`, unless it is a merged sweep that `retire-merged-sweep-state` below retires
+(including one whose `pr-watch` is `unsettled` on a merged pull request). A
 valid capture reached through a proven-stale gate may select only
 `preserve-valid-state-and-quarantine-old-gate`, or that retirement under the same
 conditions. Require exact approval of that action
@@ -415,22 +416,37 @@ holds the same way. The state shows the shape on its own:
 phase `forge-finalize`, every tracker and notification operation `verified` with settled
 attempt logs, `branch-create`, `commit`, `push` and `pull-request` `verified` with settled
 attempt logs, and after them only `pr-watch`, or `pr-watch` then `merge-read-back`, the
-last of which is neither `verified` nor `unsettled`. Both of those only read. An
-`unsettled` one is the ordinary wait for checks, which `resume` retries, so `recover`
-still refuses that state as valid and names `resume`. For such a state `recover`
+last of which is neither `verified` nor `unsettled`. Both of those only read.
+A lone `pr-watch` left `unsettled` after those writes is the ordinary wait for checks,
+which `resume` retries while the pull request is open. Once the operator has merged it
+before a `resume` persisted the terminal receipt, no retry settles it: `pr_watch.py`
+counts a merged pull request's state as a merge blocker, so every `resume` records the
+watch `unsettled` again (#1568), and from that run on its result names this route and
+waits on `reconciliation`. The state alone cannot tell the two apart, so `recover` with
+the forge reads that pull request back: not merged, it refuses the state as valid and
+names `resume` (a pull request closed without merging gets the same answer, and no route
+out yet); merged, it is the same stuck sweep and takes the same proofs below,
+and if git does not prove the sweep it refuses with `sweep pull request merged while its
+watch was unsettled and its merged sweep is not proven; recovery refused` rather than
+naming `resume`. Without the forge, `recover` refuses that state as valid and names
+`resume`, and the forge-enabled `recover` for a pull request already merged. An
+`unsettled` `merge-read-back` is not admitted: it follows a persisted `reviewed_head`,
+and `resume` settles it once the merge lands. For a stuck state `recover`
 needs the forge (`--enable-github-forge`); without it, it refuses and says so. With it,
 the forge must read the state's own pull request (the `pull-request` read-back's URL and
 branch) back as merged into the protected branch, with a `mergedAt`, at any head: a
 merge at the engine's own head after a `pr-watch` left `failed`, `ambiguous` or
 `attempting` is as stuck, since `resume` retries only `unsettled` (a watch whose command
-exits non-zero is recorded `unsettled`). The engine's head is not required to be an ancestor of the merged
+exits non-zero is recorded `unsettled`), and so is an `unsettled` watch on a merged pull
+request, which that retry never settles. The engine's head is not required to be an ancestor of the merged
 head, because a squash merge leaves the branch's commits out of the protected branch's
 history. Git must then prove the sweep the way it does for a finished run in the
 engine's layout: exactly one first-parent commit since `protected_branch_head` moves
 every decided block out of `<friction-log>` and into `<friction-log-archive>`, and the
-protected ref still lacks them. If any check fails, `recover` writes nothing and refuses
-(`sweep pull request watch cannot complete and its merged sweep is not proven; recovery
-refused`). The forge half and the git half are proven independently: nothing ties the
+protected ref still lacks them. If any check fails, `recover` writes nothing and refuses:
+a stuck state with `sweep pull request watch cannot complete and its merged sweep is not
+proven; recovery refused`, and a waiting state whose pull request reads back merged with
+the `unsettled` refusal named above. The forge half and the git half are proven independently: nothing ties the
 sweep commit git finds to the pull request the forge reads as merged, because the
 read-back carries no merge commit. What retirement relies on is that the run's blocks
 left the inbox, which the git half proves.

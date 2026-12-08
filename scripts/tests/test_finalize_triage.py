@@ -2114,12 +2114,14 @@ class _CreatingTracker:
         return ProviderObservation("verified", {"number": number}, record, "created-and-read-back")
 
 
-def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int = 0) -> dict:
+def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int = 0, watch: str = "ambiguous") -> dict:
     """Finalize to a pull request whose head then moved: the state `resume` cannot leave.
 
     `filed` adds that many inbox blocks and approves each one, so the run files
     a tracker ticket for each before it finalizes and its top-level `attempts`
     log holds the engine's own `attempting`/`verified` pair per create (#1542).
+    `watch="unsettled"` instead leaves the watch waiting on checks at the
+    engine's own head, and its `merged` read-back is a merge at that head (#1568).
     """
     root = repository(tmp_path)
     if filed:
@@ -2151,21 +2153,30 @@ def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int 
         verified({"repository": "topij/agentic-dev-kit", "base": base, "branch": branch, "worktree": str(worktree), "commit": commit, "tree": tree, "subject": "docs(triage): graduate friction-log entries", "paths": paths}),
         verified({"repository": "topij/agentic-dev-kit", "base": base, "branch": branch, "worktree": str(worktree), "remote_head": commit, "tree": tree}),
         verified({**pr_read_back, "headRefOid": commit}),
-        # What `GitHubForge` returns when the head moved under the watch.
-        ProviderObservation("ambiguous", native_watch_receipt(pr_url, fixed), {**pr_read_back, "headRefOid": fixed}),
+        # What `GitHubForge` returns when the head moved under the watch, or
+        # while checks are still pending at the engine's own head.
+        ProviderObservation("ambiguous", native_watch_receipt(pr_url, fixed), {**pr_read_back, "headRefOid": fixed})
+        if watch == "ambiguous"
+        else ProviderObservation("unsettled", {**native_watch_receipt(pr_url, commit), "converged": False}, {**pr_read_back, "headRefOid": commit, "mergedAt": None}),
     ])
     held = run(
         "resume", context="interactive", request={**request, "finalize": True, "worktree": str(worktree)},
         start=root, approval_context=context, forge=forge, tracker=_CreatingTracker() if filed else None,
     )
     assert held["outcome"] == "operator-held"
+    if watch == "unsettled":
+        # The ordinary wait for checks on an open pull request: the next finalize
+        # run polls it again, and nothing names `recover` (#1568 review F1).
+        assert held["waiting_on"] == "finalize"
+        assert "recover" not in held["resume_action"]
     raw = state_path.read_bytes()
     state = loads_exact(raw)
     assert state["phase"] == "forge-finalize"
-    assert [(item["kind"], item["status"]) for item in state["finalization_operations"]][-1] == ("pr-watch", "ambiguous")
+    assert [(item["kind"], item["status"]) for item in state["finalization_operations"]][-1] == ("pr-watch", watch)
+    merged_head = fixed if watch == "ambiguous" else commit
     return {
         "root": root, "worktree": worktree, "state_path": state_path, "raw": raw, "commit": commit, "filed_ids": filed_ids,
-        "fixed": fixed, "merged": {**pr_read_back, "headRefOid": fixed, "mergedAt": "2026-11-18T10:00:00Z", "merged": True},
+        "fixed": fixed, "merged": {**pr_read_back, "headRefOid": merged_head, "mergedAt": "2026-11-18T10:00:00Z", "merged": True},
     }
 
 
@@ -2413,22 +2424,148 @@ def test_the_captured_plan_decides_the_recover_wording(
 
 
 @pytest.mark.evidence
+@pytest.mark.parametrize(
+    ("landed", "merged_at"),
+    [(False, None), (True, None), (True, "2026-11-18T10:00:00Z")],
+    ids=["sweep-not-in-git", "sweep-in-git", "sweep-in-git-merged-false-with-time"],
+)
 def test_recover_still_names_resume_for_a_watch_waiting_on_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, landed: bool, merged_at: str | None
 ) -> None:
-    """An `unsettled` watch is the ordinary wait for checks, which `resume` retries,
-    so `recover` refuses it as valid and names `resume` (#1505 review F1)."""
-    stuck = _stuck_sweep(tmp_path, monkeypatch)
-    state = loads_exact(stuck["raw"])
-    state["finalization_operations"][-1]["status"] = "unsettled"
-    for attempt in state["finalization_operations"][-1]["attempts"][1:]:
-        attempt["status"] = "unsettled"
-    stuck["state_path"].write_bytes(dumps(state))
+    """An `unsettled` watch on a pull request the forge reads back as still open
+    is the ordinary wait for checks, which `resume` retries, so `recover` refuses
+    it as valid and names `resume` (#1505 review F1). The forge decides, not git:
+    even with the sweep's blocks already on the protected branch an open pull
+    request keeps the state (#1568). `recover` only reads the forge."""
+    stuck = _stuck_sweep(tmp_path, monkeypatch, watch="unsettled")
+    if landed:
+        _land_fixed_sweep(stuck)
     forge = FakeForge([])
-    forge.pull_request_read_back = {**stuck["merged"], "merged": False, "mergedAt": None, "headRefOid": stuck["commit"]}
+    # `merged: false` with a `mergedAt` is not a merge: each of the two fields
+    # refuses on its own.
+    forge.pull_request_read_back = {**stuck["merged"], "merged": False, "mergedAt": merged_at}
     refused = run("recover", context="interactive", request={}, start=stuck["root"], forge=forge)
     assert (refused["detail"], refused["resume_action"]) == ("captured state is valid; recovery refused", "resume")
-    assert forge.calls == []
+    assert refused.get("recovery_plan") is None
+    assert forge.calls and {name for name, _ in forge.calls} == {"authority:pull-request-read-back"}
+    assert stuck["state_path"].read_bytes() == stuck["raw"]
+
+
+@pytest.mark.evidence
+def test_recover_without_the_forge_names_its_route_for_a_watch_waiting_on_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the forge an open and a merged pull request look the same, so the
+    refusal names `resume` and the forge-enabled `recover` (#1568)."""
+    stuck = _stuck_sweep(tmp_path, monkeypatch, watch="unsettled")
+    refused = run("recover", context="interactive", request={}, start=stuck["root"])
+    assert refused["detail"] == "captured state is valid; recovery refused"
+    assert refused["resume_action"].startswith("resume;")
+    assert "--enable-github-forge" in refused["resume_action"]
+    assert stuck["state_path"].read_bytes() == stuck["raw"]
+
+
+@pytest.mark.evidence
+def test_recover_retires_a_sweep_merged_while_its_watch_was_unsettled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1568: the operator merged the sweep pull request at the engine's own head
+    (a squash merge) before a `resume` persisted the terminal receipt. Every
+    `resume` re-records the watch `unsettled`, so `recover` with the forge retires
+    the state on the same forge and git proofs as a stuck sweep."""
+    stuck = _stuck_sweep(tmp_path, monkeypatch, watch="unsettled")
+    root, state_path = stuck["root"], stuck["state_path"]
+    state = loads_exact(stuck["raw"])
+    # The held state the issue reports, asserted so a writer change cannot turn
+    # this test green for another reason.
+    assert state["phase"] == "forge-finalize"
+    assert [(item["kind"], item["status"]) for item in state["finalization_operations"]] == [
+        ("branch-create", "verified"), ("commit", "verified"), ("push", "verified"), ("pull-request", "verified"), ("pr-watch", "unsettled"),
+    ]
+    sweep = _land_fixed_sweep(stuck)
+    # What `GitHubForge` records on the merged pull request: `pr_watch.py` lists
+    # `PR state is MERGED` as a blocker, so the receipt is not terminal.
+    merged_receipt = {**native_watch_receipt(stuck["merged"]["url"], stuck["commit"]), "mergeable": False, "merge_blockers": ["PR state is MERGED"]}
+    merged_watch = {key: value for key, value in stuck["merged"].items() if key != "merged"}
+    resumed = run(
+        "resume", context="interactive", request={"finalize": True}, start=root,
+        forge=FakeForge([ProviderObservation("unsettled", merged_receipt, merged_watch)]),
+    )
+    assert resumed["outcome"] == "operator-held"
+    assert resumed["waiting_on"] == "reconciliation"
+    assert "recover" in resumed["resume_action"] and "--enable-github-forge" in resumed["resume_action"]
+    raw = state_path.read_bytes()
+    assert [(item["kind"], item["status"]) for item in loads_exact(raw)["finalization_operations"]][-1] == ("pr-watch", "unsettled")
+    planned = _plan_merged_in_own_process(root, stuck["merged"])
+    assert (planned["outcome"], planned["waiting_on"]) == ("operator-held", "recovery-approval")
+    assert planned["detail"] == "merged sweep state captured for retirement"
+    plan = planned["recovery_plan"]
+    assert plan["action_core"]["action"] == "retire-merged-sweep-state"
+    evidence = plan["action_core"]["merged_sweep_evidence"]
+    assert evidence["merge_commit"] == sweep
+    assert evidence["engine_head"] == evidence["merged_head"] == stuck["commit"]
+    assert evidence["swept_candidates"] == ["TRI-01"]
+    assert state_path.read_bytes() == raw
+    core_digest = plan["action_core_digest"]
+    supplied = {"decision": "approve", "source": "current-session", "approver_identity": "operator", "core_digest": core_digest}
+    context = ApprovalContext("current-session", "operator", {"decision": "approve", "approver_identity": "operator", "core_digest": core_digest})
+    forge = FakeForge([])
+    forge.pull_request_read_back = stuck["merged"]
+    recovered = run("recover", context="interactive", request={"recovery_approval": supplied}, start=root, approval_context=context, forge=forge)
+    assert recovered["outcome"] == "operator-held"
+    assert loads_exact(state_path.read_bytes())["kind"] == "recovered-safe-to-restart"
+    assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
+    restarted = run("new", context="interactive", request={}, start=root)
+    assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
+
+
+@pytest.mark.evidence
+@pytest.mark.parametrize("merged_head", ["engine", "other"])
+def test_recover_holds_a_merged_unsettled_watch_whose_sweep_git_cannot_prove(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, merged_head: str
+) -> None:
+    """The forge reads the pull request back as merged, at the engine's head or
+    another, but no sweep commit is on the protected branch: nothing is
+    retired, the state stays byte-identical, and the refusal does not send the
+    operator back to the `resume` that cannot settle it (#1568)."""
+    stuck = _stuck_sweep(tmp_path, monkeypatch, watch="unsettled")
+    read_back = {**stuck["merged"], "headRefOid": stuck["commit"] if merged_head == "engine" else stuck["fixed"]}
+    refused = _plan_merged_in_own_process(stuck["root"], read_back)
+    assert refused["outcome"] == "operator-held"
+    assert refused["detail"] == "sweep pull request merged while its watch was unsettled and its merged sweep is not proven; recovery refused"
+    assert refused["resume_action"] != "resume" and "--enable-github-forge" in refused["resume_action"]
+    assert refused.get("recovery_plan") is None
+    assert stuck["state_path"].read_bytes() == stuck["raw"]
+
+
+@pytest.mark.evidence
+@pytest.mark.parametrize("change", ["none", "watch-ambiguous", "merge-read-back-unsettled", "push-unverified", "watch-verified"])
+def test_unsettled_watch_shape_admits_only_a_lone_unsettled_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """The waiting shape is the stuck shape with one `pr-watch` left `unsettled`
+    after the verified writes, and nothing else (#1568). An `unsettled`
+    `merge-read-back` binds a persisted reviewed head, which `resume` settles."""
+    from triage.recovery import merged_sweep_shape, unsettled_watch_shape
+
+    stuck = _stuck_sweep(tmp_path, monkeypatch, watch="unsettled")
+    state = loads_exact(stuck["raw"])
+    operations = state["finalization_operations"]
+    expected = {"pull_request": stuck["merged"]["url"], "branch": stuck["merged"]["headRefName"], "engine_head": stuck["commit"]}
+    if change == "none":
+        assert unsettled_watch_shape(state) == expected
+        assert merged_sweep_shape(state) is None
+        return
+    if change == "watch-ambiguous":
+        operations[-1]["status"] = "ambiguous"
+    elif change == "merge-read-back-unsettled":
+        operations[-1]["status"] = "verified"
+        operations.append({**operations[-1], "kind": "merge-read-back", "status": "unsettled"})
+    elif change == "push-unverified":
+        operations[2]["status"] = "ambiguous"
+    else:
+        operations[-1]["status"] = "verified"
+    assert unsettled_watch_shape(state) is None
 
 
 @pytest.mark.evidence

@@ -149,6 +149,24 @@ allowing merge, atomically persist that head as
 `reviewed_head` with the PR-watch receipt. Any later head movement invalidates the
 receipt and remains terminally operator-held in this run; this schema never replaces
 `reviewed_head` or invents a second review cycle from a later head.
+
+**Persist the receipt before calling the sweep pull request merge-ready.** A session
+watching the sweep pull request with `pr_watch.py` itself sees it reach `converged`
+before the engine has recorded anything: the engine's own `pr-watch` is still the
+`unsettled` observation from its last run. When `pr_watch.py` reports the pull request
+converged, and no finalize result has yet named `reviewed_head` equal to its head, run
+one more finalize `resume` (`--enable-github-forge`, `{"finalize": true}`) before
+telling the operator it is ready to merge. Report it merge-ready only once a result
+names `reviewed_head` equal to the pull request's current head: that is the persisted
+receipt. Once one has, do not `resume` again before the merge: a further `resume` moves
+the run back to `forge-finalize` and records an `unsettled` `merge-read-back`. The
+receipt stays valid and a later result still names `reviewed_head`, but the phase is no
+longer `archive-sweep`, so the phase is not the test. If no result names it, report
+what the last one says instead. A pull request merged before that `resume` can never give the
+engine a terminal receipt, because `pr_watch.py` counts a merged pull request's state
+as a merge blocker; the run then waits on `reconciliation`, and only `recover` with
+`--enable-github-forge` retires it (`retire-merged-sweep-state` in `recovery.md`, #1568).
+
 When review is unsettled or the operator still owns the merge decision, report
 `operator-held` with the PR URL and `observed_pr_head`; name `reviewed_head` only when a
 retained terminal receipt establishes it. If terminal evidence exists but PR read-back

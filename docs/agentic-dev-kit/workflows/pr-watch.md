@@ -190,7 +190,11 @@ Repeat until the report says **converged**:
    request below.
 
 1. **If `converged`:** stop the loop and report — PR #, the green check count, and
-   "no outstanding review findings." **Then, before anything else, settle the
+   "no outstanding review findings." A triage sweep pull request is not merge-ready
+   until its engine has persisted the review receipt: follow *Persist the receipt
+   before calling the sweep pull request merge-ready* in
+   [`triage-friction-log/finalize.md`](triage-friction-log/finalize.md) first.
+   **Then, before anything else, settle the
    review request the Converged stop condition below owes.** The poll answers
    it in `review_owed`: a non-empty list names the configured reviewers that
    have not reviewed this head — request one from each, at this head, now. The
