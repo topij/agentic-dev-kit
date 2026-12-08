@@ -3265,14 +3265,46 @@ def _unfinished(change: str) -> dict:
         del state["completion"]["merge_read_back"]["merge_commit"]
     elif change == "null-merge-commit":
         state["completion"]["merge_read_back"]["merge_commit"] = None
+    elif change == "tracker-reconciled":
+        state["attempts"] = _reconciled_tracker_log(state["verified_tracker_identifiers"][0])
+    elif change == "nested-reconciled":
+        # The `verified` entry names a listed identifier, as a reconciled tracker
+        # create's does, so only the route's strictness refuses it.
+        listed = state["verified_tracker_identifiers"][0]
+        state["finalization_operations"][0]["attempts"] = [
+            {"status": "attempting", "intent_digest": "d1"},
+            {"status": "ambiguous", "intent_digest": "d1"},
+            {"status": "verified", "intent_digest": "d1", "returned_identifier": listed, "read_back": {"identifier": listed}},
+        ]
     return state
+
+
+def _reconciled_tracker_log(identifier: str) -> list[dict]:
+    """A tracker create answered `ambiguous` and reconciled by `resume` (#1568)."""
+    entry = {"candidate_id": "TRI-01", "proposal_digest": "p1"}
+    return [
+        {**entry, "status": "attempting"},
+        {**entry, "status": "ambiguous"},
+        {**entry, "status": "verified", "returned_identifier": identifier, "read_back": {"identifier": identifier}},
+    ]
+
+
+def test_the_finished_run_route_keeps_a_reconciled_tracker_create_held() -> None:
+    """#1568 admits a reconciled tracker create only on the `forge-finalize`
+    shapes. The same log, settled there, keeps a finished run held: the case
+    `tracker-reconciled` below refuses because the route is strict, not because
+    the log is malformed."""
+    from triage.recovery import _tracker_log_settled
+
+    state = _unfinished("tracker-reconciled")
+    assert _tracker_log_settled(state) is True
 
 
 @pytest.mark.parametrize("change", [
     "phase", "route", "unmerged", "other-head", "tracker-attempting", "attempt-ambiguous",
     "nested-failed", "unsettled-write", "no-merge-read-back-last", "no-forge",
     "notification-attempting", "identifier-type", "schema-bool",
-    "no-merge-commit", "null-merge-commit",
+    "no-merge-commit", "null-merge-commit", "tracker-reconciled", "nested-reconciled",
 ])
 def test_terminal_evidence_refuses_anything_unfinished(change: str) -> None:
     from triage.recovery import _terminal_evidence

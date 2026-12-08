@@ -502,7 +502,7 @@ def _reconciled_end(
     A create answered `failed` or `ambiguous` holds the run. The next `resume`
     searches the tracker for it and appends one entry per search: `ambiguous`
     while the read-back is not exact, then `verified` with the issue it read
-    back (`engine._write_tracker`). Nothing else is written to the log between
+    back (`engine._advance_tracker_batch`). Nothing else is written to the log between
     them, so the whole reconciliation is contiguous. It is settled only if,
     starting at `entries[start]`:
 
@@ -524,11 +524,13 @@ def _reconciled_end(
     - a `verified` entry whose identifier differs from its read-back's or is
       not in `verified_tracker_identifiers`;
     - a `failed` after the answer, which the reconciliation never writes;
-    - a reconciliation of a create that was never attempted: a pre-existing
-      non-exact match is recorded `ambiguous` in `operations` only, so its
-      reconciliation leaves `ambiguous`/`verified` entries with no
+    - a reconciliation of a create that was never attempted, when it took
+      more than one search: a pre-existing non-exact match is recorded
+      `ambiguous` in `operations` only, so a reconciliation whose first search
+      is still not exact leaves `ambiguous` then `verified` with no
       `attempting` before them. The engine can write that shape, but no
-      failure has been observed in it, so it is not admitted here.
+      failure has been observed in it, so it is not admitted here. (One exact
+      search leaves a lone `verified`, which was already settled.)
     """
     if reconciled_identifiers is None or entries[start].get("status") not in _UNSETTLED_TRACKER_ANSWERS:
         return None

@@ -2693,7 +2693,9 @@ def test_a_reconciled_tracker_create_admits_the_stuck_shape_but_not_a_finalizati
     """#1568: `merged_sweep_shape` reads the same tracker log, so a stuck sweep
     whose run reconciled a create is admitted too. The finalization logs keep the
     strict rule: the same `attempting`/`ambiguous`/`verified` run there is not
-    settled, because nothing records a forge write's reconciliation."""
+    settled, because nothing records a forge write's reconciliation. That is
+    checked both on the function's default and at `_sweep_finalize_shape`'s own
+    call for each writing forge operation."""
     from triage.recovery import _SETTLED, _attempt_log_settled, _intent_pairing, merged_sweep_shape
 
     stuck = _stuck_sweep(tmp_path, monkeypatch, filed=2, lost=1)
@@ -2703,6 +2705,17 @@ def test_a_reconciled_tracker_create_admits_the_stuck_shape_but_not_a_finalizati
     log = [{"status": "attempting", "intent_digest": "x"}, {"status": "ambiguous", "intent_digest": "x"}, {"status": "verified", "intent_digest": "x"}]
     assert _attempt_log_settled(log, _SETTLED) is False
     assert _attempt_log_settled(log, _SETTLED, _intent_pairing) is False
+    for index in range(4):
+        forged = loads_exact(stuck["raw"])
+        operation = forged["finalization_operations"][index]
+        attempting = {**operation["attempts"][0], "status": "attempting"}
+        # The `verified` entry names a listed identifier, as a reconciled
+        # tracker create's does, so only the call's strictness refuses it.
+        listed = forged["verified_tracker_identifiers"][0]
+        verified = {**operation["attempts"][-1], "status": "verified", "returned_identifier": listed}
+        verified["read_back"] = {**(verified.get("read_back") or {}), "identifier": listed}
+        operation["attempts"] = [attempting, {**attempting, "status": "ambiguous"}, verified]
+        assert merged_sweep_shape(forged) is None, operation["kind"]
 
 
 @pytest.mark.evidence

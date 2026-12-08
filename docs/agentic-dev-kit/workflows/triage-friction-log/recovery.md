@@ -425,8 +425,10 @@ of `ambiguous` entries and one `verified`, all consecutive and all with the same
 the same identifier and that identifier is in `verified_tracker_identifiers`. That is the
 log `resume` writes when it reads a lost create back exactly. A trailing `failed` or
 `ambiguous`, a reconciled identifier the state does not list as verified, or any entry
-in the run with another pairing keeps the state held; so does a reconciled
-pre-existing non-exact match, whose log has no `attempting` entry.
+in the run with another pairing keeps the state held. So does a pre-existing non-exact
+match whose reconciliation took more than one search: its log has an `ambiguous` entry
+before the `verified` one and no `attempting` entry. One exact search leaves a lone
+`verified`, which was already settled.
 A lone `pr-watch` left `unsettled` after those writes is the ordinary wait for checks,
 which `resume` retries while the pull request is open. Once the operator has merged it
 before a `resume` persisted the terminal receipt, no retry settles it: `pr_watch.py`
