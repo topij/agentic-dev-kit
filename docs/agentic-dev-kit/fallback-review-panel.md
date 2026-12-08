@@ -747,7 +747,8 @@ worker launcher takes precedence over the host route.
 `kit_doctor.py` names a configured lens roster with neither boundary under
 `lens_boundary_problem`, as advice that leaves its exit status alone, and `upgrade.md`
 asks the operator before regenerating definitions for one (`#1534`). It reads the
-configuration only; the launch checks below still decide whether a review starts.
+configuration and platform only, refusing what the launch below refuses on those
+alone; the launch's checks against the live host still decide whether a review starts.
 
 The host route reads `review.fallback_panel.host_sandbox` from the trusted
 installation's tracked configuration. Its `claude_version` pins the client that

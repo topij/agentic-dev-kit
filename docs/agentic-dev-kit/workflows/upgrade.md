@@ -1106,7 +1106,7 @@ absolute `worker_launcher.claude`. Run the refreshed doctor against the adopter 
 and read its `lens_boundary_problem` (`--json`) or its `⚠ lens boundary:` line. When it
 names a problem, regenerating turns every lens into one that stops before its first
 command, and the fallback panel becomes unavailable for every pull request that needs
-it. Tell the operator that before writing any definition. Say which keys are missing
+it. Tell the operator that before writing any definition. Say which setting it names
 and that the panel stays unavailable until one boundary is configured, as
 [`fallback-review-panel.md`](../fallback-review-panel.md) *Credential-free reviewer
 execution* describes. Regenerate only on the operator's go-ahead; otherwise preserve the

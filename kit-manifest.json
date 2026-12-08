@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "340b26488ff01d8c3439f90216e9c3dade50997447162ebae9d90dd0c590e6e9"
+      "sha256": "c8f9a5cd1da8f0476cdc451b0e81e464f29d77171259ecdcc603d1314fbc220f"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -167,7 +167,7 @@
     },
     "docs/agentic-dev-kit/workflows/upgrade.md": {
       "role": "workflow",
-      "sha256": "c5a0734e9f1e73b7b05e17cacfdc281a067a8b5afa05224f65b4da0d8883a51b"
+      "sha256": "1c82de979dd4f3a553c4e8f9caf455e9d6a32432ab666f62c351efd365c3263c"
     },
     "docs/agentic-dev-kit/workflows/wrap-up.md": {
       "role": "workflow",
@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "34788290d8369a1c7d366f5aa615b5875999bf4a3ea26eb27777ad1dde9d5265"
+      "sha256": "5ffc20adef6fdd45493fafdb0557fcb2f4537a4ba1e6f9d296536ae82178844d"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -833,7 +833,7 @@
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "b239cc1ba236f15f5461911f7916399408f176d068f9299385f690301cce3c8a"
+      "sha256": "e56b175acf07ce5b8e451dba60b9df179acd23fc251b155219c8c5d134d4584a"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",

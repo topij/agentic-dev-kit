@@ -8795,41 +8795,68 @@ def test_a_compute_problem_is_reported_without_changing_exit_status(tmp_path, ca
 
 
 _ROSTER = [{"name": "adversarial"}, {"name": "correctness"}]
-_SANDBOX = {"claude_version": "2.1.337", "read_paths": ["/usr"], "command_dirs": ["/usr/bin"]}
+_SANDBOX = {"claude_version": "2.1.337", "read_paths": ["/usr"], "command_dirs": ["/usr/bin"],
+            "control_root": "/private/tmp/dkr-{uid}", "max_control_path_bytes": 48}
+_ROOTS = {"scratch": {"roots": ["/private/tmp/dkr-{uid}"]}}
+
+
+def _host(**overrides):
+    return {"worker_launcher": {"claude": ""}, "host_sandbox": {**_SANDBOX, **overrides}}
 
 
 @pytest.mark.parametrize("panel, reason", [
     ({}, "neither worker_launcher.claude nor host_sandbox is configured"),
     ({"worker_launcher": {"claude": None}, "host_sandbox": _SANDBOX},
-     "neither worker_launcher.claude nor host_sandbox is configured"),
+     "worker_launcher.claude is unset; the host_sandbox route needs it"),
+    ({"worker_launcher": {"claude": ["/a"]}},
+     "worker_launcher.claude is a list, not a path string"),
     ({"worker_launcher": {"claude": ""}},
-     "worker_launcher.claude is empty and host_sandbox does not name"),
-    ({"worker_launcher": {"claude": ""}, "host_sandbox": {**_SANDBOX, "claude_version": " "}},
-     "worker_launcher.claude is empty and host_sandbox does not name"),
-    ({"worker_launcher": {"claude": ""}, "host_sandbox": {**_SANDBOX, "command_dirs": []}},
-     "worker_launcher.claude is empty and host_sandbox does not name"),
+     "worker_launcher.claude is empty and host_sandbox is not configured"),
     ({"worker_launcher": {"claude": "bin/launch"}},
      "worker_launcher.claude is 'bin/launch', not an absolute path"),
     # A Codex launcher is no boundary for the Claude definitions the doctor renders.
     ({"worker_launcher": {"claude": "", "codex": "/opt/worker/codex"}},
-     "worker_launcher.claude is empty and host_sandbox does not name"),
+     "worker_launcher.claude is empty and host_sandbox is not configured"),
+    # Each setting `panel_prompt.launch_host_claude` refuses on configuration alone.
+    (_host(claude_version=" "), "host_sandbox.claude_version is not set"),
+    (_host(claude_version=2.1), "host_sandbox.claude_version is not set"),
+    (_host(read_paths=[]), "host_sandbox.read_paths is []"),
+    (_host(read_paths="/usr"), "host_sandbox.read_paths is '/usr'"),
+    (_host(read_paths=["usr"]), "host_sandbox.read_paths is ['usr']"),
+    (_host(read_paths=[1]), "host_sandbox.read_paths is [1]"),
+    (_host(command_dirs=[]), "host_sandbox.command_dirs is []"),
+    (_host(command_dirs=["bin"]), "host_sandbox.command_dirs is ['bin']"),
+    (_host(command_dirs=["/opt/bin"]), "command_dirs entry '/opt/bin' is not under read_paths"),
+    (_host(control_root="/elsewhere"), "control_root '/elsewhere' is not a scratch.roots entry"),
+    (_host(control_root=None), "control_root None is not a scratch.roots entry"),
+    (_host(max_control_path_bytes=0), "max_control_path_bytes is 0"),
+    (_host(max_control_path_bytes="48"), "max_control_path_bytes is '48'"),
 ])
 def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
     """#1534: lens definitions grant Bash only, so without a boundary every lens
-    stops before its first command, and an upgrade regenerated them silently."""
+    stops before its first command, and an upgrade regenerated them silently.
+    The host-sandbox cases mirror what the launch refuses on configuration alone,
+    so the doctor is not silent for a config that cannot launch."""
     problem = kit_doctor.inspect_lens_boundary(
-        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}})
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}, **_ROOTS}, platform="darwin")
     assert problem is not None and reason in problem, problem
     assert "fallback panel is unavailable until a boundary is set" in problem
 
 
-@pytest.mark.parametrize("panel", [
-    {"worker_launcher": {"claude": "/opt/worker/claude"}},
-    {"worker_launcher": {"claude": ""}, "host_sandbox": _SANDBOX},
+def test_the_host_sandbox_off_macos_is_named():
+    problem = kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **_host()}}, **_ROOTS}, platform="linux")
+    assert problem is not None and "host_sandbox needs macOS, and this host is 'linux'" in problem
+
+
+@pytest.mark.parametrize("panel, platform", [
+    ({"worker_launcher": {"claude": "/opt/worker/claude"}}, "linux"),
+    (_host(), "darwin"),
 ])
-def test_a_configured_boundary_is_not_reported(panel):
+def test_a_configured_boundary_is_not_reported(panel, platform):
     assert kit_doctor.inspect_lens_boundary(
-        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}}) is None
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}, **_ROOTS},
+        platform=platform) is None
 
 
 def test_no_roster_means_no_panel_to_report_on():
@@ -8838,9 +8865,13 @@ def test_no_roster_means_no_panel_to_report_on():
 
 
 def test_the_kits_own_config_names_a_boundary():
-    """The kit runs its panel through the host sandbox, so its config must not warn."""
-    config = kit_doctor.load_config(Path(__file__).resolve().parents[2] / "config/dev-model.yaml")
-    assert kit_doctor.inspect_lens_boundary(config) is None
+    """The kit runs its panel through the host sandbox on macOS, so its config must
+    not warn there. An adopter's config at the same path is its own, so this
+    asserts only in the kit's source tree."""
+    if not conftest.looks_like_kit_source():
+        pytest.skip("asserts the kit's own config; an adopter's config is its own")
+    config = kit_doctor.load_config(conftest.REPO_ROOT / "config/dev-model.yaml")
+    assert kit_doctor.inspect_lens_boundary(config, platform="darwin") is None
 
 
 def test_a_missing_boundary_is_reported_without_changing_exit_status(tmp_path, capsys):
@@ -8854,7 +8885,11 @@ def test_a_missing_boundary_is_reported_without_changing_exit_status(tmp_path, c
     problem = json.loads(capsys.readouterr().out)["lens_boundary_problem"]
     assert "no credential-free boundary is configured" in problem
     assert kit_doctor.main(["--root", str(root)]) == 0
-    assert "⚠ lens boundary: review.fallback_panel: neither" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "⚠ lens boundary: review.fallback_panel: neither" in out
+    # The definition remedy waits for the boundary rather than contradicting it.
+    assert "configure a credential-free boundary first" in out
+    assert "before generating it" in out and "generate it before the next session" not in out
 
 
 # The lite install profile (#1320).
