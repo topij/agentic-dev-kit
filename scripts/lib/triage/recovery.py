@@ -447,6 +447,7 @@ def _attempt_log_settled(
     entries: Any,
     allowed: set[str],
     pairing: Callable[[dict[str, Any]], tuple[str, ...] | None] = _intent_pairing,
+    reconciled_identifiers: list[str] | None = None,
 ) -> bool:
     """Whether every attempt in a log is settled.
 
@@ -458,26 +459,107 @@ def _attempt_log_settled(
     finalization attempt's `intent_digest` (the default), or for the top-level
     tracker log `_tracker_pairing`.
 
-    A tracker create answered `failed` or `ambiguous` and then reconciled by a
-    later `resume` leaves three entries, the last `verified`. The middle one is
-    not settled by this rule, so such a run stays held.
+    `reconciled_identifiers` is given only for the tracker log, by
+    `_tracker_log_settled`. With it, an `attempting` entry answered `failed` or
+    `ambiguous` is also settled when `resume` later reconciled it: see
+    `_reconciled_end`. Without it, as for every finalization log, such an
+    answer leaves the log unsettled.
     """
     if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
         return False
-    for index, entry in enumerate(entries):
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
         if entry.get("status") in allowed:
+            index += 1
             continue
         following = entries[index + 1] if index + 1 < len(entries) else None
         key = pairing(entry)
-        if (
-            entry.get("status") != "attempting"
-            or following is None
-            or key is None
-            or pairing(following) != key
-            or following.get("status") not in allowed
-        ):
+        if entry.get("status") != "attempting" or following is None or key is None or pairing(following) != key:
             return False
+        if following.get("status") in allowed:
+            index += 2
+            continue
+        end = _reconciled_end(entries, index + 1, key, pairing, reconciled_identifiers)
+        if end is None:
+            return False
+        index = end
     return True
+
+
+_UNSETTLED_TRACKER_ANSWERS = {"failed", "ambiguous"}
+
+
+def _reconciled_end(
+    entries: list[dict[str, Any]],
+    start: int,
+    key: tuple[str, ...],
+    pairing: Callable[[dict[str, Any]], tuple[str, ...] | None],
+    reconciled_identifiers: list[str] | None,
+) -> int | None:
+    """Where a tracker create's reconciliation ends in its log, or None (#1568).
+
+    A create answered `failed` or `ambiguous` holds the run. The next `resume`
+    searches the tracker for it and appends one entry per search: `ambiguous`
+    while the read-back is not exact, then `verified` with the issue it read
+    back (`engine._write_tracker`). Nothing else is written to the log between
+    them, so the whole reconciliation is contiguous. It is settled only if,
+    starting at `entries[start]`:
+
+    - the answer is `failed` or `ambiguous`;
+    - zero or more `ambiguous` entries follow, then one `verified`;
+    - every one of them pairs with the `attempting` entry under `key`;
+    - the `verified` entry's `returned_identifier` is in
+      `verified_tracker_identifiers`, and its read-back names the same one.
+      `_tracker_log_settled` passes that list only when every item is a
+      string, so membership is what makes the identifier a string.
+
+    Returns the index after the `verified` entry. These keep the log unsettled
+    (None), so the state stays held:
+
+    - no `reconciled_identifiers`: every log but the tracker log;
+    - a trailing `failed` or `ambiguous` with no `verified` after it, which may
+      be a ticket still to be found;
+    - any entry in the run that pairs under another key, or under none;
+    - a `verified` entry whose identifier differs from its read-back's or is
+      not in `verified_tracker_identifiers`;
+    - a `failed` after the answer, which the reconciliation never writes;
+    - a reconciliation of a create that was never attempted: a pre-existing
+      non-exact match is recorded `ambiguous` in `operations` only, so its
+      reconciliation leaves `ambiguous`/`verified` entries with no
+      `attempting` before them. The engine can write that shape, but no
+      failure has been observed in it, so it is not admitted here.
+    """
+    if reconciled_identifiers is None or entries[start].get("status") not in _UNSETTLED_TRACKER_ANSWERS:
+        return None
+    index = start + 1
+    while index < len(entries) and entries[index].get("status") == "ambiguous" and pairing(entries[index]) == key:
+        index += 1
+    if index >= len(entries):
+        return None
+    final = entries[index]
+    identifier = final.get("returned_identifier")
+    read_back = final.get("read_back")
+    if (
+        final.get("status") != "verified"
+        or pairing(final) != key
+        or not isinstance(read_back, dict)
+        or read_back.get("identifier") != identifier
+        or identifier not in reconciled_identifiers
+    ):
+        return None
+    return index + 1
+
+
+def _tracker_log_settled(parsed: dict[str, Any]) -> bool:
+    """Whether a state's top-level tracker `attempts` log is settled, counting a
+    create that `resume` reconciled to an identifier the state records as
+    verified (#1568). A `verified_tracker_identifiers` that is not a list of
+    strings admits no reconciliation."""
+    identifiers = parsed.get("verified_tracker_identifiers")
+    if not isinstance(identifiers, list) or any(not isinstance(item, str) for item in identifiers):
+        identifiers = None
+    return _attempt_log_settled(parsed.get("attempts", []), _SETTLED, _tracker_pairing, identifiers)
 
 
 def _terminal_evidence(parsed: Any) -> dict[str, Any] | None:
@@ -549,6 +631,10 @@ def _terminal_evidence(parsed: Any) -> dict[str, Any] | None:
         entries = parsed.get(name, [])
         if not isinstance(entries, list) or any(not isinstance(entry, dict) or entry.get("status") not in _SETTLED for entry in entries):
             return None
+    # Strict on purpose: a finished run whose tracker log holds a reconciled
+    # create stays held here. `_tracker_log_settled` admits that create only on
+    # the `forge-finalize` shapes, whose failure was observed (#1568); none has
+    # been on this route, which reads a state that failed validation.
     if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED, _tracker_pairing):
         return None
     forge = parsed.get("finalization_operations")
@@ -820,14 +906,20 @@ def _sweep_finalize_shape(
     """What `merged_sweep_shape` and `unsettled_watch_shape` share: every write
     verified and settled, then read-only operations whose statuses
     `tail_admitted` accepts. Returns the pull request's URL, branch and engine
-    head from the verified `pull-request` read-back."""
+    head from the verified `pull-request` read-back.
+
+    A tracker create that `resume` reconciled to `verified` after a `failed` or
+    `ambiguous` answer counts as settled, on the terms `_reconciled_end` sets
+    (#1568). Both shapes take it: the tracker log is the same whatever the
+    forge tail, and a reconciled ticket is as proven as one created cleanly.
+    The finalization logs keep the strict rule."""
     if not isinstance(parsed, dict) or parsed.get("phase") != "forge-finalize":
         return None
     for name in ("operations", "notification_operations"):
         entries = parsed.get(name, [])
         if not isinstance(entries, list) or any(not isinstance(entry, dict) or entry.get("status") not in _SETTLED for entry in entries):
             return None
-    if not _attempt_log_settled(parsed.get("attempts", []), _SETTLED, _tracker_pairing):
+    if not _tracker_log_settled(parsed):
         return None
     forge = parsed.get("finalization_operations")
     if not isinstance(forge, list) or any(not isinstance(entry, dict) for entry in forge):
