@@ -113,14 +113,14 @@ namespace, reviewed head and cleanup policy. Its paths survive task-checkout
 removal. It accepts no imported receipt as new root authority. If allocation fails
 before returning, do not launch a reviewer: a marker may have been created without
 its registry record, and the failure needs reconciliation rather than guessed
-ownership. Do not change protection roots, dependency repositories or the registry
-during this lifecycle. Such changes keep the old inventory unavailable until its
-original policy is restored; there is no migration override. The one exception is
-adding a root to `scratch.roots`: an inventory whose recorded roots are all still
-configured loads again, and so does reconcile when its device number also changed.
-Its authority stays its recorded roots: `allocate` refuses a root added since, and
-preview and apply refuse a round outside them. Removing, renaming or rewriting a
-recorded root still leaves the inventory unavailable. `list` reports an
+ownership. During this lifecycle, do not remove, rename or rewrite a protection
+root, and do not change dependency repositories or the registry. Such changes keep
+the old inventory unavailable until its original policy is restored; there is no
+migration override. Adding a root to `scratch.roots` is the one allowed change: an
+inventory whose recorded roots are all still configured stays available, in any
+order, and reconcile accepts it when its device number also changed. Its authority
+stays its recorded roots: `allocate` refuses a root added since, and preview and
+apply refuse a round outside them. `list` reports an
 unavailable record with its path and reason while still listing other inventories.
 The reason names each bound field that differs (`volume`, `device`, `inode`,
 `identity kind`, `schema`, `id` or `policy <key>`) with its stored and current values; a key present on one side

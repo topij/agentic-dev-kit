@@ -3137,7 +3137,10 @@ def test_reordered_or_duplicated_roots_still_load(session, order):
         registry.save(record)
         current = with_roots(registry, stored)
     else:
-        current = with_roots(registry, [added_root(registry, root), *stored])
+        # The same two roots in the other order: no root added, only the order differs.
+        both = [*stored, added_root(registry, root)]
+        record = with_roots(registry, both).start()
+        current = with_roots(registry, both[::-1])
     current.load(record["id"])
 
 
@@ -3155,22 +3158,35 @@ def test_widened_session_refuses_a_round_in_the_added_root(session):
     assert widened.allocate(current, recorded, head(widened))
 
 
-def test_round_outside_the_recorded_roots_refuses_preview(session):
+@pytest.mark.parametrize("scope", ["round", "inventory"])
+def test_round_outside_the_recorded_roots_refuses_preview(session, scope):
     registry, record, root = session
     widened = with_roots(registry, [*registry.settings.roots, added_root(registry, root)])
     fresh = widened.start()
     target = cleanup.sweep.expand_root(widened.settings.roots[1], root=widened.repo)
     receipt = widened.allocate(fresh, target, head(widened))
-    seal(widened, fresh, receipt, scope=receipt["id"])
+    seal(widened, fresh, receipt, scope=receipt["id"] if scope == "round" else None)
     fresh = widened.load(fresh["id"])
     fresh["policy"]["roots"] = registry.settings.roots[:1]  # a subset: it still loads
     widened.save(fresh)
     current = widened.load(fresh["id"])
-    with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
-        widened.preview_round(current, receipt["id"])
+
+    def refused():
+        with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+            if scope == "round":
+                widened.preview_round(current, receipt["id"])
+            else:
+                widened.preview(current)
+        with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+            if scope == "round":
+                widened.apply_round(current, receipt["id"], "any", True)
+            else:
+                widened.apply(current, "any", True)
+
+    refused()
+    assert Path(receipt["path"]).exists()
     shutil.rmtree(target)  # round and root gone: the absent route, which would mark it removed
-    with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
-        widened.preview_round(current, receipt["id"])
+    refused()
     assert widened.load(fresh["id"])["rounds"][0]["status"] == "allocated"
 
 
@@ -3190,7 +3206,7 @@ def test_narrowed_or_changed_roots_stay_refused(session, change):
     assert "policy roots (stored" in str(refused.value)
 
 
-@pytest.mark.parametrize("value", ["absent", "a string", [1], {"a": 1}, None])
+@pytest.mark.parametrize("value", ["absent", "a string", [1], [["x"]], {"a": 1}, None])
 def test_malformed_stored_roots_are_refused_by_name(session, value):
     registry, record, root = session
     if value == "absent":
