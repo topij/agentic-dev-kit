@@ -107,96 +107,69 @@ def _editor_list_form(body: str) -> str:
 
 
 _BACKTICKS = re.compile(r"`+")
-_BACKSLASH_PAIR = re.compile(r"\\(.)", re.DOTALL)
-# Lines that may open a block of their own, so a code span cannot run into them
-# from the line above. Markdown does not settle every case from one line: an
-# ordered item not numbered 1, or a list item with no content, interrupts a
-# paragraph only inside a list. So there are two readings: one that ends a
-# span's search at every candidate (`_MAY_START_BLOCK`), and one that ends it
-# only where a paragraph is always interrupted (`_INTERRUPTS_PARAGRAPH`).
-_MAY_START_BLOCK = re.compile(r" {0,3}(?:[-*+](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|\d{1,9}[.)](?:[ \t]|$))")
-_INTERRUPTS_PARAGRAPH = re.compile(r" {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$)|>|1[.)][ \t]+\S)")
-# A block that is one line long, so the line after it starts a block too: an
-# ATX heading, a thematic break, or a setext underline.
-_ONE_LINE_BLOCK = re.compile(
-    r" {0,3}(?:#{1,6}(?:[ \t].*)?|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+[ \t]*|-+[ \t]*)$"
-)
-# A link reference definition, `[label]: destination`, escaped or not.
-_REFERENCE_DEFINITION = re.compile(r"(?m)^ {0,3}\\?\[[^\n]*?\\?\]:")
+# An escaped pair whose inside holds no bracket, backtick or backslash.
+_ESCAPED_PAIR = re.compile(r"\\\[([^\[\]`\\]*)\\\]")
+# Anything that can give a bracket meaning anywhere in a body (a link reference
+# definition, in any container), or make text raw across blank lines (an HTML
+# comment left open on its line, a processing instruction, a declaration or
+# CDATA, `pre`, `script`, `style` or `textarea`). Its presence relaxes nothing.
+_BRACKET_FORM_STOP = re.compile(r"\]:|<(?:!(?!--[^\n]*-->)|\?|/?(?:pre|script|style|textarea)\b)", re.I)
+_INDENTED = re.compile(r"\t| {4}")
 
 
-def _code_intervals(segment: str) -> list[tuple[int, int]]:
-    """Where a run of lines holds inline code, as [start, end) offsets.
+def _line_code_spans(line: str) -> list[tuple[int, int]] | None:
+    """The inline code spans of one line, or None if a backtick run on it does not close on it.
 
     A span opens at a run of backticks (one escaped by an odd number of
-    backslashes loses that backtick) and closes at the next run of exactly the
-    same length. Should an opening run have no closing run, the rest of the
-    segment counts as code: where the comparison cannot tell whether text is
-    code, it keeps that text exact.
+    backslashes loses that backtick) and closes at the next run of exactly
+    the same length.
     """
-    intervals = []
+    spans = []
     search = 0
-    while True:
-        opener = _BACKTICKS.search(segment, search)
-        if opener is None:
-            return intervals
+    while (opener := _BACKTICKS.search(line, search)) is not None:
         start, end = opener.span()
         backslash = start
-        while backslash and segment[backslash - 1] == "\\":
+        while backslash and line[backslash - 1] == "\\":
             backslash -= 1
         if (start - backslash) % 2:
             start += 1
             if start == end:
                 search = end
                 continue
-        closer = next((run for run in _BACKTICKS.finditer(segment, end) if len(run.group(0)) == end - start), None)
+        closer = next((run for run in _BACKTICKS.finditer(line, end) if len(run.group(0)) == end - start), None)
         if closer is None:
-            intervals.append((start, len(segment)))
-            return intervals
-        intervals.append((start, closer.end()))
+            return None
+        spans.append((start, closer.end()))
         search = closer.end()
-
-
-def _unescape_brackets(text: str, after: str) -> str:
-    r"""Spell `\[` as `[` and `\]` as `]`, reading backslash pairs left to right.
-
-    A pair is read as a whole, so `\\[` (an escaped backslash, then a bracket)
-    keeps its bytes, and no other escape changes. A `\]` followed by `(`, `[`
-    or `:` keeps its bytes too: unescaped, it could close a link, an image or a
-    reference, which renders differently from a literal bracket. `after` is the
-    text that follows `text` on its line.
-    """
-    def spell(pair: re.Match[str]) -> str:
-        if pair.group(1) == "[":
-            return "["
-        if pair.group(1) == "]" and (text[pair.end():] + after)[:1] not in ("(", "[", ":"):
-            return "]"
-        return pair.group(0)
-    return _BACKSLASH_PAIR.sub(spell, text)
+    return spans
 
 
 def _editor_bracket_form(body: str) -> str:
-    r"""Compare a body's square brackets as Linear's editor stores them.
+    r"""Compare a body's escaped square brackets as Linear's editor stores them.
 
     Linear returns a literal `[` or `]` as `\[` or `\]` (CUS-2063, 2026-12-08,
-    #1563), so outside fenced code and inline code spans each escaped bracket
-    is spelled bare (`_unescape_brackets`). Fenced code and code spans keep
-    every byte. A fence counts as `_editor_list_form` counts it. A span is
-    looked for within a run of lines that no blank line, fence line or block
-    start interrupts, under both readings of a block start; a bracket that
-    either reading puts in code keeps its bytes. A body holding a link
-    reference definition relaxes no bracket, since any `[label]` in it may be
-    a link.
+    #1563). Only a whole escaped pair is spelled bare, and only where nothing
+    can give it a meaning:
+
+    - the pair `\[...\]` sits on one line, its inside holds no bracket,
+      backtick or backslash, and its opening backslash is not itself escaped;
+    - it is followed by neither `(` nor `[`, so it cannot open a link, an
+      image or a reference (one with no target is literal text, and every
+      target a `[label]` could name is a definition the stop below catches);
+    - it is outside fenced code (a fence counts as `_editor_list_form` counts
+      it) and outside every inline code span on its line;
+    - the run of non-blank lines holding it has a closed code span on every
+      line, no fence marker anywhere, no line indented by a tab or four
+      spaces, and no `<`;
+    - the body holds nothing `_BRACKET_FORM_STOP` names.
+
+    Anything else keeps every byte, so a difference this rule cannot rule out
+    leaves the read-back non-exact.
     """
-    if _REFERENCE_DEFINITION.search(body):
+    if _BRACKET_FORM_STOP.search(body):
         return body
     lines = body.split("\n")
-    offsets = []
-    position = 0
-    for line in lines:
-        offsets.append(position)
-        position += len(line) + 1
-    content: list[int] = []
+    prose: list[int] = []
     fence = ""
     for index, line in enumerate(lines):
         opened = _CODE_FENCE.match(line)
@@ -206,52 +179,32 @@ def _editor_bracket_form(body: str) -> str:
                 fence = ""
         elif opened:
             fence = opened.group(1)
+        elif line.strip():
+            prose.append(index)
+    runs: list[list[int]] = []
+    for index in prose:
+        if runs and runs[-1][-1] == index - 1:
+            runs[-1].append(index)
         else:
-            content.append(index)
-    code: list[tuple[int, int]] = []
-    for starts_block in (_MAY_START_BLOCK, _INTERRUPTS_PARAGRAPH):
-        segments: list[list[int]] = []
-        previous_one_line = False
-        for index in content:
-            line = lines[index]
-            if not line.strip():
-                continue
-            one_line = bool(_ONE_LINE_BLOCK.match(line))
-            if (not segments or previous_one_line or one_line or segments[-1][-1] != index - 1
-                    or starts_block.match(line)):
-                segments.append([])
-            segments[-1].append(index)
-            previous_one_line = one_line
-        for segment in segments:
-            first = offsets[segment[0]]
-            text = body[first:offsets[segment[-1]] + len(lines[segment[-1]])]
-            code.extend((first + start, first + end) for start, end in _code_intervals(text))
-    merged: list[list[int]] = []
-    for start, end in sorted(code):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    out = []
-    prose = set(content)
-    cursor_interval = 0
-    for index, line in enumerate(lines):
-        if index not in prose:
-            out.append(line)
+            runs.append([index])
+    out = list(lines)
+    for run in runs:
+        texts = [lines[index] for index in run]
+        spans = [_line_code_spans(text) for text in texts]
+        if any(span is None or "```" in text or "~~~" in text or "<" in text or _INDENTED.match(text)
+               for span, text in zip(spans, texts, strict=True)):
             continue
-        first, last = offsets[index], offsets[index] + len(line)
-        while cursor_interval < len(merged) and merged[cursor_interval][1] <= first:
-            cursor_interval += 1
-        pieces, cursor, scan = [], 0, cursor_interval
-        while scan < len(merged) and merged[scan][0] < last:
-            start, end = merged[scan][0] - first, min(merged[scan][1], last) - first
-            if start > cursor:
-                pieces.append(_unescape_brackets(line[cursor:start], line[start:start + 1]))
-            pieces.append(line[max(cursor, start):end])
-            cursor = max(cursor, end)
-            scan += 1
-        pieces.append(_unescape_brackets(line[cursor:], ""))
-        out.append("".join(pieces))
+        for index, text, code in zip(run, texts, spans, strict=True):
+            def spell(pair: re.Match[str], text: str = text, code: list[tuple[int, int]] = code or []) -> str:
+                start, end = pair.span()
+                backslash = start
+                while backslash and text[backslash - 1] == "\\":
+                    backslash -= 1
+                if ((start - backslash) % 2 or text[end:end + 1] in ("(", "[")
+                        or any(left <= start < right for left, right in code)):
+                    return pair.group(0)
+                return "[" + pair.group(1) + "]"
+            out[index] = _ESCAPED_PAIR.sub(spell, text)
     return "\n".join(out)
 
 
@@ -266,7 +219,8 @@ def tracker_payload_matches(observed: Any, approved: dict[str, Any]) -> bool:
     whatever was sent. It returns every bullet as `*` (CUS-1670, 2026-10-05)
     and puts an empty line between a text line and a list item that follows it
     (CUS-1862, 2026-10-29, #1291): `_editor_list_form`. It returns a literal
-    square bracket outside code as `\[` or `\]` (CUS-2063, 2026-12-08, #1563):
+    square bracket as `\[` or `\]` (CUS-2063, 2026-12-08, #1563), and an
+    escaped pair that nothing can give a meaning is spelled bare:
     `_editor_bracket_form`. So both sides are compared in that form
     (`_editor_form`). Every other byte of the title, body, project and labels
     must still be equal, and the read-back keeps the bytes the tracker

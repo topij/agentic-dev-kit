@@ -187,7 +187,7 @@ phase are forbidden earlier.
   canonical `{title, body, project, labels}` as the tracker returned it, plus its
   independently recomputed digest. Verification requires the marker, destination, and
   identifier to match the operation, and the observed payload to equal the approved one
-  except in the list-layout changes and the bracket escape Linear's editor makes, each
+  except in the list-layout changes and the bracket escape Linear's editor makes, both
   judged outside fenced code blocks. It returns every bullet as `*`, so `-`, `*` and `+` compare equal as an
   unordered-list marker. It puts an empty line between a paragraph line and a list item
   that follows it, so one empty line after any line with non-space content that is
@@ -196,21 +196,17 @@ phase are forbidden earlier.
   empty line anywhere else, a whitespace-only line, and a fence delimiter line on
   either side stay exact. A fence counts only when opened within three spaces of the
   margin, so a marker in indented or list-nested code is relaxed as well. It returns a
-  literal square bracket as `\[` or `\]` (#1563), so outside fenced code and outside an
-  inline code span `\[` compares equal to `[` and `\]` to `]`, on either side. Inside
-  either kind of code every byte stays exact. Backslash pairs are read left to right, so
-  an escaped backslash before a bracket (`\\[`) keeps its bytes, and no other escape
-  is relaxed. A `\]` followed by `(`, `[` or `:` keeps its bytes, since it could close
-  a link, an image or a reference, and a body holding a line that defines a link
-  reference (`[label]: …`) relaxes no bracket. A code span is a run of backticks closed
-  by the next run of the same length; a backtick escaped by a backslash opens none. A
-  span is looked for within a run of lines that no blank line, fence or block start
-  interrupts. Where Markdown leaves a block start open (an ordered item not numbered
-  `1`, or a list item with no content, starts a block only inside a list), both
-  readings are taken and a bracket either one puts in code stays exact; an opening run
-  with no closing run leaves the rest of its run of lines exact. Fences count as for
-  markers, so a bracket is relaxed in indented code and in code whose fence does not
-  open within three spaces of the margin, such as one inside a list item or a quote. That is what an *exact* tracker
+  literal square bracket as `\[` or `\]` (#1563). An escaped pair `\[…\]` compares
+  equal to `[…]`, on either side, only where nothing can give it a meaning: the pair
+  sits on one line, holds no bracket, backtick or backslash, its opening backslash is
+  not itself escaped, and it is followed by neither `(` nor `[`; it is outside fenced
+  code and outside every inline code span on its line; and the run of non-blank lines
+  holding it has every code span closed on its own line, no fence marker, no line
+  indented by a tab or four spaces, and no `<`. A body holding `]:` anywhere (a link
+  reference definition can sit in any container), an HTML comment left open on its
+  line, or a processing instruction, declaration or `pre`, `script`, `style` or
+  `textarea` tag relaxes no bracket. A lone escaped bracket, and every other escape,
+  stays exact. That is what an *exact* tracker
   match means throughout this workflow; any other difference leaves the attempt
   ambiguous. The complete decision plan plus its exact attempted
   operation prefix accounts for every approved tracker payload without cross-payload or duplicate

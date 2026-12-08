@@ -1,13 +1,15 @@
 ## Triage read-back: a square bracket Linear escapes no longer holds the run
 
 CHANGED (gate semantics): a tracker read-back that differs from the approved payload
-only in that a literal `[` or `]` outside code comes back as `\[` or `\]` now verifies
+only in that a literal bracket pair `[…]` comes back escaped as `\[…\]` now verifies
 instead of holding the operation as `ambiguous` (#1563). Linear's editor stores a bracket
-that way whatever was sent. Inside fenced code or an inline code span every byte still
-has to match, as does any other escape, an escaped backslash before a bracket (`\\[`),
-and a `\]` followed by `(`, `[` or `:`, which could close a link, an image or a
-reference. A body that defines a link reference (`[label]: …`) relaxes no bracket. The
-list-layout rules (bullet marker, one empty line before a list) apply as before.
+that way whatever was sent. The rule relaxes only a pair nothing can give a meaning:
+on one line, holding no bracket, backtick or backslash, followed by neither `(` nor
+`[`, outside fenced code and inline code, in a run of lines with no unclosed code span,
+fence marker, indented line or `<`, in a body with no `]:`, open HTML comment or raw
+HTML block that can run past a blank line. Anything else, including a lone escaped
+bracket and every other escape, still has to match exactly. The list-layout rules
+(bullet marker, one empty line before a list) apply as before.
 
 Refresh `scripts/lib/triage/model.py` with
 `docs/agentic-dev-kit/workflows/triage-friction-log/state-schema.md`,
