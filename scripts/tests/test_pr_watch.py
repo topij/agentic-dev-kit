@@ -14593,6 +14593,46 @@ def test_check_subscription_route_fails_closed_on_any_error(
     assert "could not be read" in pr_watch.check_subscription_route(9)
 
 
+_QUALIFYING_FACTS = {
+    "author": "alice", "author_type": "User", "association": "OWNER",
+    "head_repo": "o/r", "base_repo": "o/r", "base_sha": "b" * 40, "head_sha": "c" * 40,
+}
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "expect"),
+    [
+        (None, None, None),
+        ("B" * 40, None, None),
+        (None, "C" * 40, None),
+        ("d" * 40, None, "is not the base its operator logins were read at"),
+        (None, "e" * 40, "is not the commit under review"),
+    ],
+)
+def test_the_route_binds_to_the_forges_base_and_head(
+    monkeypatch: pytest.MonkeyPatch, base, head, expect
+) -> None:
+    """#1566, CodeRabbit: a retargeted base between the poll's two reads, or a
+    head the forge does not report for this pull request, refuses the route."""
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(pr_watch, "subscription_route_logins", lambda base: ["alice"])
+    monkeypatch.setattr(pr_watch, "fetch_route_facts", lambda pr: dict(_QUALIFYING_FACTS))
+    verdict = pr_watch.check_subscription_route(9, base, head)
+    if expect is None:
+        assert verdict is None
+    else:
+        assert expect in verdict
+
+
+def test_route_facts_carry_the_forges_head_sha(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(
+        pr_watch, "_gh_json",
+        lambda _args: {"head": {"sha": "c" * 40, "repo": {"full_name": "o/r"}}},
+    )
+    assert pr_watch.fetch_route_facts(9)["head_sha"] == "c" * 40
+
+
 def _record_with_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pr_watch, problem: str | None, **kw
 ) -> dict:

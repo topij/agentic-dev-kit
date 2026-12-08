@@ -355,9 +355,10 @@ A fifth reads **`the review receipt at current head ran on the subscription rout
 and this pull request does not qualify for it`** (`#1534`). The receipt, or a pass
 its coverage composes, was recorded with `--route subscription` and carries
 `boundary: none (operator-authored, subscription)`. The poll checks the route
-again every time. It sets `review_evidence.boundary` while the route still
-qualifies, and `review_evidence.route_problem` with the reason when it does not.
-In that case the receipt is not evidence. Review the head inside a credential-free
+again every time. `review_evidence.boundary` records how the receipt was taken,
+so it stays set whether or not the route still qualifies. `review_evidence.route_problem`
+is the current verdict: `null` while the pull request qualifies, and the reason
+when it does not. When both are set, the receipt is not evidence. Review the head inside a credential-free
 boundary and record that receipt. *Operator subscription route* in
 `fallback-review-panel.md` says who qualifies.
 

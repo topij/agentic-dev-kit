@@ -604,8 +604,8 @@ _SUBSCRIPTION_CREDENTIALS = (
 )
 
 
-def _route_check(pr: int) -> str | None:
-    """``pr_watch.check_subscription_route`` for ``pr``, from this installation.
+def _route_check(pr: int, head: str) -> str | None:
+    """``pr_watch.check_subscription_route`` for ``pr`` at ``head``, from this installation.
 
     The engine beside this one decides who qualifies (the base's config, the
     overlay, the forge's author facts), so the gate at prompt assembly and the
@@ -617,7 +617,7 @@ def _route_check(pr: int) -> str | None:
             sys.path.insert(0, engine_dir)
         import pr_watch  # noqa: PLC0415
 
-        return pr_watch.check_subscription_route(pr)
+        return pr_watch.check_subscription_route(pr, head=head)
     except Exception as exc:  # noqa: BLE001 — an unreadable check never qualifies
         return f"the route check could not run: {exc}"
 
@@ -1304,7 +1304,12 @@ def build(
         if args.pr is None:
             raise PromptError("--route subscription needs --pr: the route is checked "
                               "against that pull request before any prompt is rendered")
-        problem = _route_check(args.pr)
+        if args.head is None:
+            raise PromptError("--head is required to assemble a prompt (omit it only with "
+                              "--agent-definition)")
+        # The route binds to the commit the lens will read: the forge must report
+        # it as this pull request's head (#1566, CodeRabbit).
+        problem = _route_check(args.pr, _require_commit(root, args.head))
         if problem:
             raise PromptError(f"--route subscription is refused for PR #{args.pr}: {problem}. "
                               "Review it inside a credential-free boundary instead")

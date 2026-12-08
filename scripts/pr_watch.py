@@ -5409,6 +5409,7 @@ def fetch_route_facts(pr: int) -> dict:
         "head_repo": head_repo.get("full_name"),
         "base_repo": base_repo.get("full_name"),
         "base_sha": base.get("sha"),
+        "head_sha": head.get("sha"),
     }
 
 
@@ -5446,12 +5447,22 @@ def subscription_route_problem(facts: object, logins: list[str]) -> str | None:
     return None
 
 
-def check_subscription_route(pr: int, base: object = None) -> str | None:
+def check_subscription_route(pr: int, base: object = None, head: object = None) -> str | None:
     """Fetch and judge the subscription route for ``pr``; every failure refuses.
 
     With ``base`` (the poll's ``baseRefOid``) the logins are read first, so a
-    route that is off costs no forge read. Without it the base comes from the
-    same forge read as the other facts.
+    route that is off costs no forge read, and the forge read must report that
+    same base: a pull request retargeted between the two reads would otherwise be
+    judged by the old base's list (#1566, CodeRabbit). Without it the base comes
+    from the same forge read as the other facts.
+
+    With ``head`` (the commit a prompt is about to render) the forge must report
+    it as the pull request's head. That binds the route to the content the lens
+    reads, not to a pull request number: a qualifying number cannot carry another
+    commit, from this repository or another one named by ``--root``, onto the
+    route (#1566, CodeRabbit and round-2 adversarial F2). ``--record-review``
+    passes none, because it already refuses a head that is not the pull
+    request's current one.
     """
     try:
         if base is not None:
@@ -5461,6 +5472,16 @@ def check_subscription_route(pr: int, base: object = None) -> str | None:
         facts = fetch_route_facts(pr)
         if base is None:
             logins = subscription_route_logins(facts.get("base_sha"))
+        elif str(facts.get("base_sha") or "").lower() != str(base).lower():
+            return (
+                f"the pull request's base on the forge ({_flat(facts.get('base_sha'), 60)}) "
+                f"is not the base its operator logins were read at ({_flat(base, 60)})"
+            )
+        if head is not None and str(facts.get("head_sha") or "").lower() != str(head).lower():
+            return (
+                f"the pull request's head on the forge ({_flat(facts.get('head_sha'), 60)}) "
+                f"is not the commit under review ({_flat(head, 60)})"
+            )
         return subscription_route_problem(facts, logins)
     except Exception as exc:  # noqa: BLE001 — an unreadable input never qualifies
         return f"the route's inputs could not be read: {_flat(exc, 200)}"
@@ -5482,10 +5503,11 @@ def _uses_subscription_route(receipt: object) -> bool:
 
 
 def _carried_boundary(receipt: object) -> str:
-    """The first non-empty ``boundary`` a receipt's composed coverage recorded.
+    """The first non-empty string ``boundary`` a receipt's composed coverage recorded.
 
     The disposition prints the recorded value, never the engine's constant, so a
-    malformed carried value (which the poll already refuses) is shown as written.
+    malformed string value (which the poll already refuses) is shown as written.
+    A non-string or empty value prints no line; the poll refuses it too.
     """
     if not isinstance(receipt, dict) or not isinstance(receipt.get("coverage"), dict):
         return ""

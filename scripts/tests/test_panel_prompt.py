@@ -3172,7 +3172,7 @@ def test_the_route_reaches_the_rendered_lens_and_verifier_prompts(repo, tmp_path
     told, so a CLI that dropped `--route` before rendering fails here (#1566 panel,
     correctness F1)."""
     pp = _load()
-    monkeypatch.setattr(pp, "_route_check", lambda pr: None)
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head: None)
     report = _report(tmp_path, "adversarial", "F1: scripts/x.py:3 dead guard (ran pytest, exit 1)\n")
     for flags in (["--lens", "adversarial", "--branch", "b"],
                   ["--verifier", "--lens-report", f"adversarial={report}"]):
@@ -3189,10 +3189,10 @@ def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypa
     """Checked before the prompt exists, not only when the receipt is recorded
     (#1566 panel, adversarial F1)."""
     pp = _load()
-    seen: list[int] = []
+    seen: list[tuple[int, str]] = []
 
-    def refuse(pr):
-        seen.append(pr)
+    def refuse(pr, head):
+        seen.append((pr, head))
         return "the PR's head is in someone/fork, not this repository"
 
     monkeypatch.setattr(pp, "_route_check", refuse)
@@ -3203,12 +3203,28 @@ def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypa
     assert captured.out == ""
     assert "--route subscription is refused for PR #9" in captured.err
     assert "someone/fork" in captured.err
-    assert seen == [9]
+    # The check is asked about the resolved commit the prompt would render
+    # (#1566, CodeRabbit), not the pull request number alone.
+    assert seen == [(9, _revs(repo)[1])]
+
+
+def test_a_route_prompt_resolves_a_head_ref_before_the_check(repo, monkeypatch, capsys):
+    """A ref given as --head reaches the check as the commit it names, so the
+    forge comparison is between two full shas."""
+    pp = _load()
+    seen: list[str] = []
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head: seen.append(head) or "stop")
+    base, head = _revs(repo)
+    args = ["--root", str(repo), "--head", "HEAD", "--base", base, "--lens", "adversarial",
+            "--branch", "b", "--pr", "9", "--route", "subscription"]
+    assert pp.main(args) == 2
+    assert seen == [head]
+    assert "refused for PR #9: stop" in capsys.readouterr().err
 
 
 def test_a_route_prompt_needs_the_pr(repo, monkeypatch, capsys):
     pp = _load()
-    monkeypatch.setattr(pp, "_route_check", lambda pr: None)
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head: None)
     args = _route_args(repo, "--lens", "adversarial", "--branch", "b", "--route", "subscription")
     assert pp.main(args) == 2
     assert "--route subscription needs --pr" in capsys.readouterr().err
@@ -3217,7 +3233,7 @@ def test_a_route_prompt_needs_the_pr(repo, monkeypatch, capsys):
 def test_an_unrunnable_route_check_refuses(monkeypatch):
     pp = _load()
     monkeypatch.setitem(sys.modules, "pr_watch", None)
-    assert "could not run" in pp._route_check(9)
+    assert "could not run" in pp._route_check(9, "a" * 40)
 
 
 @pytest.mark.parametrize("verdict", [None, "the author is not an operator login"])
@@ -3227,15 +3243,15 @@ def test_the_route_check_returns_the_engines_verdict(monkeypatch, verdict):
     pp = _load()
     asked = []
 
-    def check(pr):
-        asked.append(pr)
+    def check(pr, head=None):
+        asked.append((pr, head))
         return verdict
 
     monkeypatch.setitem(
         sys.modules, "pr_watch", types.SimpleNamespace(check_subscription_route=check)
     )
-    assert pp._route_check(9) == verdict
-    assert asked == [9]
+    assert pp._route_check(9, "b" * 40) == verdict
+    assert asked == [(9, "b" * 40)]
 
 
 def test_the_route_is_refused_with_launch(capsys):

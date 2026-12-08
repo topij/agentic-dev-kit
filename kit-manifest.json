@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "6c4c0a422dac64eaadd0d801dbfff6d0e9a1e0e02f72feb87a74f1fca6356f1c"
+      "sha256": "47944e3fdd8a85706d8ba9605807b038f3330d409e20ce96de13684accdebe6a"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -127,7 +127,7 @@
         "docs/agentic-dev-kit/workflows/pr-watch.md"
       ],
       "role": "workflow",
-      "sha256": "47ae61d41e2503bef423f8719778078f0785f9fdc81f8a92be702b30d2adad68"
+      "sha256": "76c5cac39f75c0994f229f7e613d7680657e2b46c6525009a859c9b1b28aaf75"
     },
     "docs/agentic-dev-kit/workflows/session-start.md": {
       "role": "workflow",
@@ -713,14 +713,14 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "6afd2301ae6020bee773840cdf0d230eb8a71da4a37242d57ddc9d044283625c"
+      "sha256": "ef2f1adbcd5a256215617161db96a805af43254255a769a177927239f6ff629b"
     },
     "scripts/pr_watch.py": {
       "required_by": [
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "b4563388c05d8d086eb5e330f9dbcc43eb917afa53688de131c33d4eda2142c7"
+      "sha256": "fa7fe3b5a1609418e48243d26d3c8e0623647ccae8bed70fb66d6ef66ba229ce"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -880,7 +880,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "95215865996ea8c81e265d52361a6ba43c9013d161ab127ecbc02c0c36c05ee4"
+      "sha256": "c23059f8c696785cb33f082c93bc52913ae4c0eefe416751910ccad86c0cf762"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
@@ -892,7 +892,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "aaf010bcecdc27cd1cf3d3bc2cd529f1880458c94c1d874922bc84282078e5cd"
+      "sha256": "29a1bbdfb4b65fefae27120d2c1e1a8873f254fa398eee6b1431b5df0a1fb910"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",
