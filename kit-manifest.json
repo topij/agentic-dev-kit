@@ -836,7 +836,7 @@
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "88c94d00f1867052e18269d8772ccd8cf1ca56b694f510b64ec43c4c5ddb3d98"
+      "sha256": "9490d08d520a3b5cd2f701f4f99a86a6dd35f7a6c9d7a94d643f55deb6b1ac25"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",

@@ -25,7 +25,9 @@ ADDED: `panel_prompt.py --route subscription --pr <N>` renders the route's rules
 into a lens or verifier prompt in place of the credential-free runner instruction.
 It checks the same eligibility first and refuses a pull request that does not
 qualify. It also refuses without `--pr`, and with `--launch` or
-`--agent-definition`.
+`--agent-definition`. For that check, `panel_prompt.py` now imports `pr_watch.py`,
+and `kit_doctor.py` reports `pr_watch.py` as its dependency. An installation that
+took `panel_prompt.py` without `pr_watch.py` must install `pr_watch.py` too.
 
 CHANGED: when no boundary is configured but the login list is filled,
 `kit_doctor.py`'s `lens_boundary_problem` also names those logins as able to use

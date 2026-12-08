@@ -115,6 +115,8 @@ review:
     )
     engine = root / engines
     shutil.copy2(ENGINE_DIR / "panel_prompt.py", engine / "panel_prompt.py")
+    # panel_prompt.py imports pr_watch.py for the subscription route check (#1534).
+    shutil.copy2(ENGINE_DIR / "pr_watch.py", engine / "pr_watch.py")
     shutil.copy2(ENGINE_DIR / "sweep_scratch.py", engine / "sweep_scratch.py")
     shutil.copy2(ENGINE_DIR / "kit_doctor.py", engine / "kit_doctor.py")
     shutil.copytree(ENGINE_DIR / "lib", engine / "lib")
@@ -2995,6 +2997,9 @@ def test_the_shell_source_dependency_is_a_KNOWN_GAP_not_an_oversight():
     # the withdrawn scanner, and it costs five lines instead of thirty-five.
     assert set(graph) == {
         "scripts/sweep_scratch.py",
+        # panel_prompt.py runs pr_watch.py's subscription route check before it
+        # renders a route prompt (#1534), so the panel engine requires it.
+        "scripts/pr_watch.py",
         "scripts/lib/atomic_write.py",
         "scripts/lib/kitconfig.py",
         "scripts/kit_doctor.py",
