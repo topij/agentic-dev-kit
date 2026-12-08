@@ -216,6 +216,7 @@ import os
 import re
 import shlex
 import stat
+import string
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -3029,17 +3030,20 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
     into an unavailable one with nothing saying so (#1534). This names that
     before the definitions are regenerated.
 
-    It mirrors every check `panel_prompt.py --launch` makes on configuration and
-    platform alone: an absolute `worker_launcher.claude`, or an empty one with a
+    It accepts an absolute `worker_launcher.claude`, or an empty one with a
     `host_sandbox` on macOS whose `claude_version` is set, whose `read_paths` and
     `command_dirs` are absolute (each command directory under a read path), whose
-    `control_root` is a `scratch.roots` entry and whose `max_control_path_bytes`
-    is a positive integer. A doctor that only checked the keys were present
-    stayed silent for configs the launch refuses (the #1562 lens review). It
-    does not check what that launch checks against the live host (the running
-    client against the pin, the executable, the paths' contents,
-    `ANTHROPIC_API_KEY`), so a None here says a launch is not refused by
-    configuration, not that one will pass. Advisory, as the lens definitions are.
+    `control_root` is an absolute `scratch.roots` entry using only the `{uid}`
+    and `{repo_slug}` placeholders, and whose `max_control_path_bytes` is a
+    positive integer. Those are a subset of what `panel_prompt.py --launch`
+    refuses, chosen because each is a fact about the configuration; a doctor
+    that only checked the keys were present stayed silent for common mistakes
+    (the #1562 lens review). The launch's other refusals stay with the launch
+    and are deliberately not mirrored here, since a copy of inline guards drifts:
+    the control path's length, tool paths containing the home directory or the
+    checkouts, the running client against the pin, the executable and
+    `ANTHROPIC_API_KEY`. So a None here says these checks pass, not that a launch
+    will. Advisory, as the lens definitions are.
     """
     roster = get(config, "review.fallback_panel.lenses", [])
     if not isinstance(roster, list) or not roster:
@@ -3096,6 +3100,16 @@ def _host_sandbox_problem(config: dict, sandbox: object, platform: str) -> str |
     if (not isinstance(control_root, str) or not isinstance(roots, list)
             or control_root not in roots):
         return f"host_sandbox.control_root {control_root!r} is not a scratch.roots entry"
+    try:
+        fields = list(string.Formatter().parse(control_root))
+    except ValueError:
+        fields = [("", "{", None, None)]
+    if any(name is not None and (name not in ("uid", "repo_slug") or spec or conversion)
+           for _literal, name, spec, conversion in fields):
+        return (f"host_sandbox.control_root {control_root!r} uses a placeholder other "
+                "than {uid} and {repo_slug}")
+    if not control_root.startswith("/"):
+        return f"host_sandbox.control_root {control_root!r} is not an absolute path"
     limit = sandbox.get("max_control_path_bytes")
     if type(limit) is not int or limit <= 0:
         return f"host_sandbox.max_control_path_bytes is {limit!r}, not a positive integer"

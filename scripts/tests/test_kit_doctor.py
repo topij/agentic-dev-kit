@@ -8831,6 +8831,7 @@ def _host(**overrides):
     (_host(control_root=None), "control_root None is not a scratch.roots entry"),
     (_host(max_control_path_bytes=0), "max_control_path_bytes is 0"),
     (_host(max_control_path_bytes="48"), "max_control_path_bytes is '48'"),
+    (_host(max_control_path_bytes=True), "max_control_path_bytes is True"),
 ])
 def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
     """#1534: lens definitions grant Bash only, so without a boundary every lens
@@ -8841,6 +8842,19 @@ def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
         {"review": {"fallback_panel": {"lenses": _ROSTER, **panel}}, **_ROOTS}, platform="darwin")
     assert problem is not None and reason in problem, problem
     assert "fallback panel is unavailable until a boundary is set" in problem
+
+
+@pytest.mark.parametrize("control_root, reason", [
+    ("rel/{uid}", "'rel/{uid}' is not an absolute path"),
+    ("/x/{bogus}", "'/x/{bogus}' uses a placeholder other than {uid} and {repo_slug}"),
+    ("/x/{uid!r}", "uses a placeholder other than"),
+    ("/x/{uid", "uses a placeholder other than"),
+])
+def test_a_control_root_the_launch_cannot_expand_is_named(control_root, reason):
+    problem = kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **_host(control_root=control_root)}},
+         "scratch": {"roots": [control_root]}}, platform="darwin")
+    assert problem is not None and reason in problem, problem
 
 
 def test_the_host_sandbox_off_macos_is_named():

@@ -2,11 +2,13 @@
 
 ADDED (report shape): `kit_doctor.py --json` gains `lens_boundary_problem`. It is null
 when `review.fallback_panel.lenses` is empty, or when a boundary is configured: an
-absolute `worker_launcher.claude`, or an empty one with a `host_sandbox` that
-`panel_prompt.py --launch` would not refuse on configuration and platform alone (macOS;
-a set `claude_version`; absolute `read_paths` and `command_dirs`, each command directory
-under a read path; a `control_root` listed in `scratch.roots`; a positive integer
-`max_control_path_bytes`). Otherwise it names the first setting that fails. The text
+absolute `worker_launcher.claude`, or an empty one with a `host_sandbox` that passes
+these checks: macOS; a set `claude_version`; absolute `read_paths` and `command_dirs`,
+each command directory under a read path; an absolute `control_root` listed in
+`scratch.roots`, using only the `{uid}` and `{repo_slug}` placeholders; a positive
+integer `max_control_path_bytes`. Otherwise it names the first setting that fails.
+These are a subset of what `panel_prompt.py --launch` refuses, so a null value does not
+promise a launch will pass. The text
 report prints it as a `⚠ lens boundary:` line. While it is set, the report's missing or
 stale lens-definition remedy says to configure a boundary first. It is advisory and does
 not change the exit status.
