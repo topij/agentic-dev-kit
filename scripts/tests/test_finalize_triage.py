@@ -2164,6 +2164,11 @@ def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int 
         start=root, approval_context=context, forge=forge, tracker=_CreatingTracker() if filed else None,
     )
     assert held["outcome"] == "operator-held"
+    if watch == "unsettled":
+        # The ordinary wait for checks on an open pull request: the next finalize
+        # run polls it again, and nothing names `recover` (#1568 review F1).
+        assert held["waiting_on"] == "finalize"
+        assert "recover" not in held["resume_action"]
     raw = state_path.read_bytes()
     state = loads_exact(raw)
     assert state["phase"] == "forge-finalize"

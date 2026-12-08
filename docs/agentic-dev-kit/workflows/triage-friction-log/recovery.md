@@ -423,8 +423,9 @@ before a `resume` persisted the terminal receipt, no retry settles it: `pr_watch
 counts a merged pull request's state as a merge blocker, so every `resume` records the
 watch `unsettled` again (#1568), and from that run on its result names this route and
 waits on `reconciliation`. The state alone cannot tell the two apart, so `recover` with
-the forge reads that pull request back: still open, it refuses the state as valid and
-names `resume`; merged, it is the same stuck sweep and takes the same proofs below,
+the forge reads that pull request back: not merged, it refuses the state as valid and
+names `resume` (a pull request closed without merging gets the same answer, and no route
+out yet); merged, it is the same stuck sweep and takes the same proofs below,
 and if git does not prove the sweep it refuses with `sweep pull request merged while its
 watch was unsettled and its merged sweep is not proven; recovery refused` rather than
 naming `resume`. Without the forge, `recover` refuses that state as valid and names
@@ -442,9 +443,10 @@ head, because a squash merge leaves the branch's commits out of the protected br
 history. Git must then prove the sweep the way it does for a finished run in the
 engine's layout: exactly one first-parent commit since `protected_branch_head` moves
 every decided block out of `<friction-log>` and into `<friction-log-archive>`, and the
-protected ref still lacks them. If any check fails, `recover` writes nothing and refuses
-(`sweep pull request watch cannot complete and its merged sweep is not proven; recovery
-refused`). The forge half and the git half are proven independently: nothing ties the
+protected ref still lacks them. If any check fails, `recover` writes nothing and refuses:
+a stuck state with `sweep pull request watch cannot complete and its merged sweep is not
+proven; recovery refused`, and a waiting state whose pull request reads back merged with
+the `unsettled` refusal named above. The forge half and the git half are proven independently: nothing ties the
 sweep commit git finds to the pull request the forge reads as merged, because the
 read-back carries no merge commit. What retirement relies on is that the run's blocks
 left the inbox, which the git half proves.

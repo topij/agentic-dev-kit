@@ -156,7 +156,7 @@
         "docs/agentic-dev-kit/workflows/triage-friction-log.md"
       ],
       "role": "workflow",
-      "sha256": "860decf0765b071004bcab31a3360bb7bb4b9f47f4fb11a71367cb52d788726f"
+      "sha256": "72b163d30e62980409f4bd4c24777874b12c427cd913a925ef549caeb1e7a6ac"
     },
     "docs/agentic-dev-kit/workflows/triage-friction-log/state-schema.md": {
       "required_by": [
@@ -824,7 +824,7 @@
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
-      "sha256": "f2e9a95ae5640fbed602704bc5bb5e805189a3a332057a11d6aff4d70ca295ba"
+      "sha256": "5c1362e549aea172ea6d4c8ef9e9dcf30b1cfbd078f5b46042c78ca56dba980c"
     },
     "scripts/tests/test_init_sh.py": {
       "role": "test",
