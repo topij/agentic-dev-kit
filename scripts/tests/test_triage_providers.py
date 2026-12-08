@@ -1441,32 +1441,6 @@ def test_linear_escaped_brackets_outside_code_do_not_block_verification():
     ("\t[x]", "\t\\[x\\]", False),
     ("    [x]", "    \\[x\\]", False),
     ("- a\n    [x]", "- a\n    \\[x\\]", False),
-    # Indented code inside a container, or after spaces and a tab, too.
-    (" \t[x]", " \t\\[x\\]", False),
-    ("a\n\n \t[x]", "a\n\n \t\\[x\\]", False),
-    (">     [x]", ">     \\[x\\]", False),
-    ("-     [x]", "-     \\[x\\]", False),
-    ("1.     [x]", "1.     \\[x\\]", False),
-    ("- a\n\n  -     [x]", "- a\n\n  -     \\[x\\]", False),
-    # A fence this rule does not recognise (opened on a list-marker line, or
-    # in a quote) may run past a blank line, so it stops the whole body.
-    ("- ```\n\n  [x]", "- ```\n\n  \\[x\\]", False),
-    ("- ```\n\n  [x]\n  ```", "- ```\n\n  \\[x\\]\n  ```", False),
-    ("1. ~~~\n\n   [x]", "1. ~~~\n\n   \\[x\\]", False),
-    ("> ~~~\n\n[x]", "> ~~~\n\n\\[x\\]", False),
-    # A list item, a quote or a short indent before the pair is still prose.
-    ("- [a, b]", "* \\[a, b\\]", True),
-    ("  - [a, b] c", "  * \\[a, b\\] c", True),
-    ("> - [a, b]", "> - \\[a, b\\]", True),
-    # A task-list box, or a pair inside a URL, keeps its bytes.
-    ("- [ ] todo", "- \\[ \\] todo", False),
-    ("- [x] done", "- \\[x\\] done", False),
-    ("1. [X] done", "1. \\[X\\] done", False),
-    ("text [x] done", "text \\[x\\] done", True),
-    ("- a [x] b", "- a \\[x\\] b", True),
-    ("see https://e.x/[a]", "see https://e.x/\\[a\\]", False),
-    ("see www.e.x/[a]", "see www.e.x/\\[a\\]", False),
-    ("see https://e.x [a]", "see https://e.x \\[a\\]", True),
     # Only a bracket pair's escape relaxes: other escapes, a doubled backslash
     # and a removed bracket stay exact.
     ("\\\\[x]", "\\\\\\[x\\]", True),

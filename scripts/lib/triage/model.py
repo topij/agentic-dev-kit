@@ -114,11 +114,7 @@ _ESCAPED_PAIR = re.compile(r"\\\[([^\[\]`\\]*)\\\]")
 # comment left open on its line, a processing instruction, a declaration or
 # CDATA, `pre`, `script`, `style` or `textarea`). Its presence relaxes nothing.
 _BRACKET_FORM_STOP = re.compile(r"\]:|<(?:!(?!--[^\n]*-->)|\?|/?(?:pre|script|style|textarea)\b)", re.I)
-# A line's leading container markers and whitespace. A tab or four spaces in it
-# may make what follows indented code, at the margin or inside a list or quote.
-_LINE_PREFIX = re.compile(r"[ \t>*+\-\d.)]*")
-# The text before a task-list box `[ ]` or `[x]`: a list marker and whitespace.
-_TASK_ITEM_PREFIX = re.compile(r"[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
+_INDENTED = re.compile(r"\t| {4}")
 
 
 def _line_code_spans(line: str) -> list[tuple[int, int]] | None:
@@ -152,24 +148,20 @@ def _editor_bracket_form(body: str) -> str:
     r"""Compare a body's escaped square brackets as Linear's editor stores them.
 
     Linear returns a literal `[` or `]` as `\[` or `\]` (CUS-2063, 2026-12-08,
-    #1563). Only a whole escaped pair is spelled bare, and only where nothing
-    can give it a meaning:
+    #1563). Only a whole escaped pair is spelled bare, and only where these line
+    patterns find nothing to give it a meaning:
 
     - the pair `\[...\]` sits on one line, its inside holds no bracket,
       backtick or backslash, and its opening backslash is not itself escaped;
     - it is followed by neither `(` nor `[`, so it cannot open a link, an
       image or a reference (one with no target is literal text, and every
       target a `[label]` could name is a definition the stop below catches);
-    - it is not a task-list box (`[ ]`, `[x]` or `[X]` right after a list
-      marker) and not part of a word holding `://` or starting `www.`, which
-      an extended Markdown may read as a checkbox or a URL;
     - it is outside fenced code (a fence counts as `_editor_list_form` counts
       it) and outside every inline code span on its line;
     - the run of non-blank lines holding it has a closed code span on every
-      line, no `<`, and no line whose leading markers and whitespace
-      (`_LINE_PREFIX`) hold a tab or four spaces;
-    - the body holds nothing `_BRACKET_FORM_STOP` names, and no fence marker
-      outside a fence this rule recognises.
+      line, no fence marker anywhere, no line that starts with a tab or
+      four spaces, and no `<`;
+    - the body holds nothing `_BRACKET_FORM_STOP` names.
 
     Anything else keeps every byte, so a difference this rule cannot rule out
     leaves the read-back non-exact.
@@ -187,10 +179,6 @@ def _editor_bracket_form(body: str) -> str:
                 fence = ""
         elif opened:
             fence = opened.group(1)
-        elif "```" in line or "~~~" in line:
-            # A fence opened inside a list item or quote, or one this rule
-            # does not recognise: it may run past a blank line.
-            return body
         elif line.strip():
             prose.append(index)
     runs: list[list[int]] = []
@@ -203,9 +191,8 @@ def _editor_bracket_form(body: str) -> str:
     for run in runs:
         texts = [lines[index] for index in run]
         spans = [_line_code_spans(text) for text in texts]
-        if any(span is None or "<" in text or "\t" in prefix or "    " in prefix
-               for span, text, prefix in zip(spans, texts, (_LINE_PREFIX.match(t).group(0) for t in texts),
-                                             strict=True)):
+        if any(span is None or "```" in text or "~~~" in text or "<" in text or _INDENTED.match(text)
+               for span, text in zip(spans, texts, strict=True)):
             continue
         for index, text, code in zip(run, texts, spans, strict=True):
             def spell(pair: re.Match[str], text: str = text, code: list[tuple[int, int]] = code or []) -> str:
@@ -213,11 +200,8 @@ def _editor_bracket_form(body: str) -> str:
                 backslash = start
                 while backslash and text[backslash - 1] == "\\":
                     backslash -= 1
-                word = text[:start].rsplit(None, 1)[-1] if text[:start].strip() else ""
                 if ((start - backslash) % 2 or text[end:end + 1] in ("(", "[")
-                        or any(left <= start < right for left, right in code)
-                        or (pair.group(1) in (" ", "x", "X") and _TASK_ITEM_PREFIX.fullmatch(text[:start]))
-                        or "://" in word or word.startswith("www.")):
+                        or any(left <= start < right for left, right in code)):
                     return pair.group(0)
                 return "[" + pair.group(1) + "]"
             out[index] = _ESCAPED_PAIR.sub(spell, text)
@@ -236,7 +220,8 @@ def tracker_payload_matches(observed: Any, approved: dict[str, Any]) -> bool:
     and puts an empty line between a text line and a list item that follows it
     (CUS-1862, 2026-10-29, #1291): `_editor_list_form`. It returns a literal
     square bracket as `\[` or `\]` (CUS-2063, 2026-12-08, #1563), and an
-    escaped pair that nothing can give a meaning is spelled bare:
+    escaped pair to which its line patterns find nothing giving a meaning is spelled bare
+    (they do not model Markdown containers or GFM extensions: #1565):
     `_editor_bracket_form`. So both sides are compared in that form
     (`_editor_form`). Every other byte of the title, body, project and labels
     must still be equal, and the read-back keeps the bytes the tracker

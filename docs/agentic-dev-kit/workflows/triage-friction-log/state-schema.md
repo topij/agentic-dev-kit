@@ -197,19 +197,19 @@ phase are forbidden earlier.
   either side stay exact. A fence counts only when opened within three spaces of the
   margin, so a marker in indented or list-nested code is relaxed as well. It returns a
   literal square bracket as `\[` or `\]` (#1563). An escaped pair `\[…\]` compares
-  equal to `[…]`, on either side, only where nothing can give it a meaning: the pair
+  equal to `[…]`, on either side, only where its line patterns find nothing that gives it a meaning: the pair
   sits on one line, holds no bracket, backtick or backslash, its opening backslash is
-  not itself escaped, it is followed by neither `(` nor `[`, it is not a task-list box
-  (`[ ]`, `[x]` or `[X]` right after a list marker), and it is not in a word holding
-  `://` or starting `www.`; it is outside fenced code and outside every inline code
-  span on its line; and the run of non-blank lines holding it has every code span
-  closed on its own line, no `<`, and no line whose leading list or quote markers and
-  whitespace hold a tab or four spaces. A body holding `]:` anywhere (a link reference
-  definition can sit in any container), a fence marker outside a fence opened within
-  three spaces of the margin, an HTML comment left open on its line, or a processing
-  instruction, declaration or `pre`, `script`, `style` or `textarea` tag relaxes no
-  bracket. A lone escaped bracket, and every other escape,
-  stays exact. That is what an *exact* tracker
+  not itself escaped, and it is followed by neither `(` nor `[`; it is outside fenced
+  code and outside every inline code span on its line; and the run of non-blank lines
+  holding it has every code span closed on its own line, no fence marker, no line
+  that starts with a tab or four spaces, and no `<`. A body holding `]:` anywhere (a link
+  reference definition can sit in any container), an HTML comment left open on its
+  line, or a processing instruction, declaration or `pre`, `script`, `style` or
+  `textarea` tag relaxes no bracket. A lone escaped bracket, and every other escape,
+  stays exact. The rule judges prose by line patterns, not by Markdown's container
+  structure, so it still relaxes a pair in code indented inside a list or quote, in a
+  fence opened on a list-marker or quote line once a blank line follows it, in a
+  task-list box, or in a URL (#1565). That is what an *exact* tracker
   match means throughout this workflow; any other difference leaves the attempt
   ambiguous. The complete decision plan plus its exact attempted
   operation prefix accounts for every approved tracker payload without cross-payload or duplicate
