@@ -216,6 +216,7 @@ import os
 import re
 import shlex
 import stat
+import string
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -1289,6 +1290,8 @@ class Report:
     codex_models: dict = field(default_factory=dict)
     # Each compute map the panel's engines would refuse (#1184); advisory.
     compute_problems: list[str] = field(default_factory=list)
+    # Why a configured panel has no credential-free boundary (#1534); advisory.
+    lens_boundary_problem: str | None = None
 
     @property
     def drifted(self) -> list[FileStatus]:
@@ -3016,6 +3019,103 @@ def inspect_compute(config: dict) -> list[str]:
     return problems
 
 
+def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | None:
+    """Why a configured Claude panel has no credential-free boundary, or None.
+
+    A rendered lens definition grants Bash only, and `fallback-review-panel.md`
+    (*Credential-free reviewer execution*) counts a lens only when it runs inside
+    a boundary: the trusted host sandbox or an adopter's worker launcher. An
+    adopter with neither still gets definitions on regeneration, and every lens
+    then stops before its first command, so an upgrade turned a working panel
+    into an unavailable one with nothing saying so (#1534). This names that
+    before the definitions are regenerated.
+
+    It accepts an absolute `worker_launcher.claude`, or an empty one with a
+    `host_sandbox` on macOS whose `claude_version` is set, whose `read_paths` and
+    `command_dirs` are absolute (each command directory under a read path), whose
+    `control_root` is an absolute `scratch.roots` entry using only the `{uid}`
+    and `{repo_slug}` placeholders, and whose `max_control_path_bytes` is a
+    positive integer. Those are a subset of what `panel_prompt.py --launch`
+    refuses, chosen because each is a fact about the configuration; a doctor
+    that only checked the keys were present stayed silent for common mistakes
+    (the #1562 lens review). The launch's other refusals stay with the launch
+    and are deliberately not mirrored here, since a copy of inline guards drifts:
+    the control path's length, tool paths containing the home directory or the
+    checkouts, the running client against the pin, the executable and
+    `ANTHROPIC_API_KEY`. So a None here says these checks pass, not that a launch
+    will. Advisory, as the lens definitions are.
+    """
+    roster = get(config, "review.fallback_panel.lenses", [])
+    if not isinstance(roster, list) or not roster:
+        return None
+    launcher = get(config, "review.fallback_panel.worker_launcher.claude", None)
+    sandbox = get(config, "review.fallback_panel.host_sandbox", None)
+    if isinstance(launcher, str) and launcher:
+        if Path(launcher).is_absolute():
+            return None
+        why = f"worker_launcher.claude is {launcher!r}, not an absolute path"
+    elif launcher not in ("", None):
+        why = f"worker_launcher.claude is a {type(launcher).__name__}, not a path string"
+    elif launcher is None and sandbox is None:
+        why = "neither worker_launcher.claude nor host_sandbox is configured"
+    elif launcher is None:
+        why = ("worker_launcher.claude is unset; the host_sandbox route needs it "
+               "configured as an empty string")
+    else:
+        why = _host_sandbox_problem(config, sandbox, platform)
+        if why is None:
+            return None
+    return (
+        f"review.fallback_panel: {why}, so no credential-free boundary is "
+        "configured. Lens definitions grant Bash only, and each lens stops before its "
+        "first command: the fallback panel is unavailable until a boundary is set "
+        "(host_sandbox on macOS, or an absolute worker_launcher.claude). See "
+        "fallback-review-panel.md, *Credential-free reviewer execution*"
+    )
+
+
+def _host_sandbox_problem(config: dict, sandbox: object, platform: str) -> str | None:
+    """The first host_sandbox setting `panel_prompt.launch_host_claude` refuses."""
+    if not isinstance(sandbox, dict):
+        return "worker_launcher.claude is empty and host_sandbox is not configured"
+    if platform != "darwin":
+        return f"host_sandbox needs macOS, and this host is {platform!r}"
+    version = sandbox.get("claude_version")
+    if not isinstance(version, str) or not version.strip():
+        return "host_sandbox.claude_version is not set"
+    read_paths = sandbox.get("read_paths")
+    if (not isinstance(read_paths, list) or not read_paths
+            or any(not isinstance(p, str) or not Path(p).is_absolute() for p in read_paths)):
+        return f"host_sandbox.read_paths is {read_paths!r}, not a list of absolute paths"
+    command_dirs = sandbox.get("command_dirs")
+    if (not isinstance(command_dirs, list) or not command_dirs
+            or any(not isinstance(p, str) or not Path(p).is_absolute() for p in command_dirs)):
+        return f"host_sandbox.command_dirs is {command_dirs!r}, not a list of absolute paths"
+    for directory in command_dirs:
+        if not any(Path(directory).resolve().is_relative_to(Path(tool).resolve())
+                   for tool in read_paths):
+            return f"host_sandbox.command_dirs entry {directory!r} is not under read_paths"
+    control_root = sandbox.get("control_root")
+    roots = get(config, "scratch.roots", [])
+    if (not isinstance(control_root, str) or not isinstance(roots, list)
+            or control_root not in roots):
+        return f"host_sandbox.control_root {control_root!r} is not a scratch.roots entry"
+    try:
+        fields = list(string.Formatter().parse(control_root))
+    except ValueError:
+        fields = [("", "{", None, None)]
+    if any(name is not None and (name not in ("uid", "repo_slug") or spec or conversion)
+           for _literal, name, spec, conversion in fields):
+        return (f"host_sandbox.control_root {control_root!r} uses a placeholder other "
+                "than {uid} and {repo_slug}")
+    if not control_root.startswith("/"):
+        return f"host_sandbox.control_root {control_root!r} is not an absolute path"
+    limit = sandbox.get("max_control_path_bytes")
+    if type(limit) is not int or limit <= 0:
+        return f"host_sandbox.max_control_path_bytes is {limit!r}, not a positive integer"
+    return None
+
+
 def _lens_compute_value(compute: dict, key: str, runtime: str) -> str | None:
     if key not in compute:
         return None
@@ -3632,6 +3732,7 @@ def inspect(
         lens_definitions=inspect_lens_definitions(root, config, engines_dir),
         codex_models=inspect_codex_models(config),
         compute_problems=inspect_compute(config),
+        lens_boundary_problem=inspect_lens_boundary(config),
         narrative_rendered=narrative,
         narrative_missing=tuple(narrative_missing),
         baseline_trusted=trusted,
@@ -3978,8 +4079,14 @@ def render(report: Report) -> str:
     for definition in report.lens_definitions:
         mark, text = {
             "current": ("✓", definition.detail),
-            "missing": ("⚠", f"{definition.detail} — generate it before the next session"),
-            "stale": ("⚠", f"{definition.detail} — inspect and regenerate it"),
+            "missing": ("⚠", f"{definition.detail} — generate it before the next session"
+                        if not report.lens_boundary_problem else
+                        f"{definition.detail} — configure a boundary (lens boundary, below) "
+                        "before generating it"),
+            "stale": ("⚠", f"{definition.detail} — inspect and regenerate it"
+                      if not report.lens_boundary_problem else
+                      f"{definition.detail} — configure a boundary (lens boundary, below) "
+                      "before regenerating it"),
             "unreadable": ("⚠", f"unreadable — {definition.detail}"),
             "unverifiable": ("⚠", f"not checkable — {definition.detail}"),
         }.get(definition.state, ("⚠", definition.state))
@@ -3989,11 +4096,19 @@ def render(report: Report) -> str:
         )
     for problem in report.compute_problems:
         lines.append(f"  ⚠ compute config: {problem} — the panel refuses it when it renders a prompt")
+    if report.lens_boundary_problem:
+        lines.append(f"  ⚠ lens boundary: {report.lens_boundary_problem}")
     if any(
         definition.state in ("missing", "stale", "unreadable")
         for definition in report.lens_definitions
     ):
-        lines.append(_lens_definition_remedy(report.inspection_root, report.engines_dir))
+        remedy = _lens_definition_remedy(report.inspection_root, report.engines_dir)
+        if report.lens_boundary_problem:
+            # The same report says the panel is unavailable without a boundary, so
+            # the generate/regenerate remedy waits for one (#1562 lens review).
+            remedy = ("    (configure a credential-free boundary first: generated lens "
+                      "definitions stop before their first command without one)\n" + remedy)
+        lines.append(remedy)
     for doc, rendered in report.narrative_rendered.items():
         # An entry point that is still the KIT's own is a different fact from a
         # narrative skeleton that was never rendered, and the remedy reads
@@ -6343,6 +6458,9 @@ def main(argv: list[str] | None = None) -> int:
                     # #1184. Advisory, as `lens_definitions` is: the refusal each
                     # malformed compute map would meet when a prompt is rendered.
                     "compute_problems": report.compute_problems,
+                    # #1534. Advisory: why the configured panel has no
+                    # credential-free boundary, or null when one is configured.
+                    "lens_boundary_problem": report.lens_boundary_problem,
                     "narrative_rendered": report.narrative_rendered,
                     # Both emitted, because a consumer cannot derive either from
                     # `files` alone: an all-`unchanged` report looks identical
