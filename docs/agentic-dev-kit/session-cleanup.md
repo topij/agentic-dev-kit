@@ -115,7 +115,12 @@ before returning, do not launch a reviewer: a marker may have been created witho
 its registry record, and the failure needs reconciliation rather than guessed
 ownership. Do not change protection roots, dependency repositories or the registry
 during this lifecycle. Such changes keep the old inventory unavailable until its
-original policy is restored; there is no migration override. `list` reports an
+original policy is restored; there is no migration override. The one exception is
+adding a root to `scratch.roots`: an inventory whose recorded roots are all still
+configured loads again, and so does reconcile when its device number also changed.
+Its authority stays its recorded roots: `allocate` refuses a root added since, and
+preview and apply refuse a round outside them. Removing, renaming or rewriting a
+recorded root still leaves the inventory unavailable. `list` reports an
 unavailable record with its path and reason while still listing other inventories.
 The reason names each bound field that differs (`volume`, `device`, `inode`,
 `identity kind`, `schema`, `id` or `policy <key>`) with its stored and current values; a key present on one side
@@ -202,7 +207,8 @@ uv run <engine-dir>/session_cleanup.py reconcile <session> --approve <approval-t
 
 It accepts the device number as the only difference, on a schema 1 inventory or on
 one bound to the `device` kind: schema, id, inode and policy (which carries the
-canonical common directory) must still match, and any other difference refuses.
+canonical common directory) must still match, except for an added root as above, and
+any other difference refuses.
 Every recorded round and worktree path must be absent and no recorded worktree may
 still be registered with Git; an error inspecting a path other than its absence
 refuses reconcile. It also refuses an unapproved interrupted removal, checked once
