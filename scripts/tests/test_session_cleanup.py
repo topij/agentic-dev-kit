@@ -3168,7 +3168,7 @@ def test_round_outside_the_recorded_roots_refuses_preview(session):
     current = widened.load(fresh["id"])
     with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
         widened.preview_round(current, receipt["id"])
-    shutil.rmtree(receipt["path"])  # the absent-round route checks it too
+    shutil.rmtree(target)  # round and root gone: the absent route, which would mark it removed
     with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
         widened.preview_round(current, receipt["id"])
     assert widened.load(fresh["id"])["rounds"][0]["status"] == "allocated"
