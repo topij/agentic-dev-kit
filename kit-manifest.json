@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "3a5c7de048310b8a2358c6bac132e4501ddc8a51c333dc9a15bec7f4d7347f38"
+      "sha256": "bbcc6967322e29738d527c000f04a36807f9d48b9052e1ebd77e3df939bc1aaf"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -120,14 +120,14 @@
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
-      "sha256": "c4084f3d3ad72831b910d7ccd533a8f6f252d9b5e1ebfe137b61464eb607f47f"
+      "sha256": "1ff11fa61fff7bca2fc8a41f678b4e421f0882c33faeb5ae485cd0f35d23884d"
     },
     "docs/agentic-dev-kit/workflows/pr-watch/report-fields.md": {
       "required_by": [
         "docs/agentic-dev-kit/workflows/pr-watch.md"
       ],
       "role": "workflow",
-      "sha256": "c46d107fa9439026fccc978a6e1e9c965131f8e6077219b1f7eaed1268b4b9f0"
+      "sha256": "47ae61d41e2503bef423f8719778078f0785f9fdc81f8a92be702b30d2adad68"
     },
     "docs/agentic-dev-kit/workflows/session-start.md": {
       "role": "workflow",
@@ -167,7 +167,7 @@
     },
     "docs/agentic-dev-kit/workflows/upgrade.md": {
       "role": "workflow",
-      "sha256": "1c82de979dd4f3a553c4e8f9caf455e9d6a32432ab666f62c351efd365c3263c"
+      "sha256": "83cf51479076ab00433d125d2475794d79a63059868359882d443addfa8ce9ab"
     },
     "docs/agentic-dev-kit/workflows/wrap-up.md": {
       "role": "workflow",
@@ -203,7 +203,7 @@
     },
     "init.sh": {
       "role": "installer",
-      "sha256": "25cc3551455083403cc455a803c7edb3263dbd5f538de03496281d2fa41c289a"
+      "sha256": "86495dfd937eeb065bee62914942e0b9d3a3405eca07154efc5b39e44a0ddbdb"
     },
     "scripts/archive_plan_sessions.py": {
       "role": "engine",
@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "0fd286ed339ce136cc12da6e30bad2949c03622a5d8f4b0f44a3aa6c271d6b76"
+      "sha256": "1deb7a483b3f82257268e5d2068f8080f3f96d7a79c71514503160ccf760768a"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -404,7 +404,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "04cc31408e11c9ed805747bd5c085235b5e84224864c1234d54ff6d671bc2ea2"
+      "sha256": "c6257fc845b5cdef006be3cc90a33e714a9b89051e1f16ae69bb2cbd89bfa287"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -713,11 +713,11 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "7dbf828bca549e090e68b970b7c972f2a492bb0216765f573a93f2de1720f4e3"
+      "sha256": "786cde12aa48120c706e6eaea2b4284bdabcee911b58158739535a189e265d71"
     },
     "scripts/pr_watch.py": {
       "role": "engine",
-      "sha256": "65afa987821a47c6501a51e09b7c89697099b7b376389a2fd620aea7e1f22d87"
+      "sha256": "be36f12338d82e4f1f3946446cc614e500412b44316d433cd6081e4ad7d30127"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -833,7 +833,7 @@
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "adb0d6017f45758a819fe168a38498720e6bc42b5e22681389e0d315ebfa3714"
+      "sha256": "e4edca9d1dfb125bb69fe2036f5e94a4f0a156b809d76abd3899794de73d5e42"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",
@@ -877,7 +877,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "ca753596abc334952bb28323097e5d5e509aa17f85fd3a73c789301c7f2be217"
+      "sha256": "d6d4dfe22d62e3f081dabed0e89691962213a7ee72fa20f4f269a6f2bab47f43"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
@@ -889,7 +889,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "4ca2cc3b99897d79ac4c35d017afe1bf3a7c48c040d211d2cd7cae03f828efdc"
+      "sha256": "f7470faf5084c6a942f89e36a48ff910dea94232296ff1598d218809646018eb"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",

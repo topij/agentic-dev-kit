@@ -1456,6 +1456,10 @@ migrate_kit_schema() {
       claude: ""
       # runtime-status: mechanical
       codex: ""
+    # Logins whose own pull requests may run their lenses in the operator'"'"'s
+    # session with no credential-free boundary (#1534). Empty is off.
+    subscription_route:
+      operator_logins: []
     lens_compute:
       # Mechanical through the agent definition; plain-subagent effort is
       # advisory, as the per-control carrier declaration above explains.

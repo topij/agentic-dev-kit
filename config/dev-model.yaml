@@ -499,6 +499,17 @@ review:
       claude: ""
       # runtime-status: mechanical
       codex: ""
+    # The operator subscription route (#1534): a pull request whose author is one
+    # of these logins (OWNER, MEMBER or COLLABORATOR, head in this repository)
+    # may run its fallback lenses as subagents in the operator's own session,
+    # with NO credential-free boundary, recorded with
+    # `pr_watch.py --record-review ... --route subscription`. Empty is off, and
+    # is what an adopter copying this file gets. The list is read as committed
+    # at the pull request's base, or from the untracked
+    # config/dev-model.local.yaml, which is how this repository turns it on for
+    # itself. See fallback-review-panel.md, *Operator subscription route*.
+    subscription_route:
+      operator_logins: []
     # Compute for each panel lens, keyed by runtime — the same per-runtime shape
     # `models.runtime_mappings` uses, because the panel runs under whichever
     # runtime the cockpit is.

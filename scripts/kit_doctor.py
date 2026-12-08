@@ -3039,11 +3039,19 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
     refuses, chosen because each is a fact about the configuration; a doctor
     that only checked the keys were present stayed silent for common mistakes
     (the #1562 lens review). The launch's other refusals stay with the launch
-    and are deliberately not mirrored here, since a copy of inline guards drifts:
-    the control path's length, tool paths containing the home directory or the
-    checkouts, the running client against the pin, the executable and
-    `ANTHROPIC_API_KEY`. So a None here says these checks pass, not that a launch
-    will. Advisory, as the lens definitions are.
+    and are deliberately not mirrored here, since a copy of inline guards drifts.
+    They include, for example, the control path's length, tool paths containing
+    the home directory or the checkouts, the running client against the pin, the
+    executable, `ANTHROPIC_API_KEY`, the review root's own validation (an
+    unnormalised `control_root` such as `/a//b`) and where the round is placed.
+    So a None here says these checks pass, not that a launch will. Advisory, as
+    the lens definitions are.
+
+    When `review.fallback_panel.subscription_route.operator_logins` names logins,
+    the message says the panel stays available for those logins' own pull
+    requests on the operator subscription route, which needs no boundary
+    (#1534). It still reports the missing boundary, which every other pull
+    request needs.
     """
     roster = get(config, "review.fallback_panel.lenses", [])
     if not isinstance(roster, list) or not roster:
@@ -3065,6 +3073,19 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
         why = _host_sandbox_problem(config, sandbox, platform)
         if why is None:
             return None
+    logins = get(config, "review.fallback_panel.subscription_route.operator_logins", None)
+    if (isinstance(logins, list) and logins
+            and all(isinstance(login, str) and login.strip() for login in logins)):
+        return (
+            f"review.fallback_panel: {why}, so no credential-free boundary is "
+            "configured. Lens definitions grant Bash only, and each lens stops before "
+            "its first command inside a boundary: the fallback panel is unavailable "
+            "until a boundary is set (host_sandbox on macOS, or an absolute "
+            "worker_launcher.claude), except for pull requests authored by "
+            f"{', '.join(login.strip() for login in logins)}, which may use the "
+            "operator subscription route. See fallback-review-panel.md, "
+            "*Credential-free reviewer execution* and *Operator subscription route*"
+        )
     return (
         f"review.fallback_panel: {why}, so no credential-free boundary is "
         "configured. Lens definitions grant Bash only, and each lens stops before its "

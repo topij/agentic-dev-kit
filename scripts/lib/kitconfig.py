@@ -393,8 +393,19 @@ def _deep_merge(
 #: reads the tracked value only: a fresh clone, or a worktree made by plain
 #: ``git worktree add``. ``dev_session.sh`` copies the primary checkout's overlay
 #: into a lane it creates when the lane's base ref ignores the file.
+#:
+#: ``review.fallback_panel.subscription_route.operator_logins`` is an identity on
+#: the same footing (#1534): the logins whose pull requests may be reviewed on the
+#: operator's subscription with no credential-free boundary. Empty, as shipped,
+#: turns the route off. Its readers are ``pr_watch.py``'s
+#: ``subscription_route_logins``, which takes this overlay's value over the tracked
+#: one read at the pull request's base, ``kit_doctor.py``, which loads with the
+#: overlay, and ``fallback-review-panel.md``, which reads the merged view. No shell
+#: script reads it. The overlay is what lets the kit repository turn the route on
+#: for itself while every adopter copying the tracked file gets it off.
 OVERLAYABLE_PREFIXES = (
     "notify.user_key",
+    "review.fallback_panel.subscription_route.operator_logins",
     "state.test_guard_exclude",
     "systemize.operator_logins",
 )

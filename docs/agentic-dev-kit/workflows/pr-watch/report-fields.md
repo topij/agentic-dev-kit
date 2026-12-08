@@ -351,6 +351,16 @@ not pushed yet. It holds whichever route made the evidence valid, so a poll can 
 carries the flag as `repair_pending: true`. Pushing the repair moves the head and
 the entry goes; `pr-watch.md` says how to withdraw it without a push.
 
+A fifth reads **`the review receipt at current head ran on the subscription route,
+and this pull request does not qualify for it`** (`#1534`). The receipt, or a pass
+its coverage composes, was recorded with `--route subscription` and carries
+`boundary: none (operator-authored, subscription)`. The poll checks the route
+again every time. It sets `review_evidence.boundary` while the route still
+qualifies, and `review_evidence.route_problem` with the reason when it does not.
+In that case the receipt is not evidence. Review the head inside a credential-free
+boundary and record that receipt. *Operator subscription route* in
+`fallback-review-panel.md` says who qualifies.
+
 ## The review request at convergence
 
 The reasons behind the *Converged* stop condition's request rules.

@@ -1109,7 +1109,11 @@ command, and the fallback panel becomes unavailable for every pull request that 
 it. Tell the operator that before writing any definition. Say which setting it names
 and that the panel stays unavailable until one boundary is configured, as
 [`fallback-review-panel.md`](../fallback-review-panel.md) *Credential-free reviewer
-execution* describes. Regenerate only on the operator's go-ahead; otherwise preserve the
+execution* describes. When the adopter has filled
+`review.fallback_panel.subscription_route.operator_logins`, the doctor's message also
+says that those logins' own pull requests can use the *Operator subscription route*,
+which needs no boundary. Every other pull request's panel is still unavailable. The
+route is off unless the adopter fills that list, and the upgrade must not fill it. Regenerate only on the operator's go-ahead; otherwise preserve the
 existing definitions and record the gap in the upgrade's report.
 
 For each configured lens, set `UPGRADE_LENS` to its name and `UPGRADE_PREVIEW_DIR` to

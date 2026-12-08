@@ -3136,3 +3136,40 @@ def test_trusted_source_keeps_configured_worker_dispatch(repo, tmp_path, monkeyp
 
     monkeypatch.setattr(pp, "main", main)
     test_launch_delivers_prompt_to_trusted_worker(repo, tmp_path, monkeypatch, runtime, False, False)
+
+
+# The operator subscription route (#1534 step 2)
+
+
+def test_the_subscription_route_replaces_the_credential_free_runner_bullet():
+    pp = _load()
+    strict = pp._tree_block("/r/tree")
+    route = pp._tree_block("/r/tree", route=pp.SUBSCRIPTION_ROUTE)
+    assert "credential-free runner selected by the cockpit" in strict
+    assert "operator subscription route" not in strict
+    assert "operator subscription route" in route
+    assert "credential-free runner selected by the cockpit" not in route
+    # Both keep the fresh-path reminder that follows the bullet.
+    assert "fresh path" in strict and "fresh path" in route
+
+
+def test_the_verifier_prompt_takes_the_route_too():
+    pp = _load()
+    assert "operator subscription route" in pp._tree_block(
+        "/r/tree", "Re-run, don't trust", "role", pp.SUBSCRIPTION_ROUTE
+    )
+
+
+def test_the_route_is_refused_with_launch(capsys):
+    """--launch runs inside a boundary; the route is the absence of one."""
+    pp = _load()
+    assert pp.main(["--launch", "--route", "subscription", "--lens", "adversarial"]) == 2
+    assert "--route subscription is a prompt for an in-session subagent" in (
+        capsys.readouterr().err
+    )
+
+
+def test_the_route_is_refused_with_agent_definition(capsys):
+    pp = _load()
+    assert pp.main(["--agent-definition", "--lens", "adversarial", "--route", "subscription"]) == 2
+    assert "--route" in capsys.readouterr().err

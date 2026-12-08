@@ -8849,12 +8849,43 @@ def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
     ("/x/{bogus}", "'/x/{bogus}' uses a placeholder other than {uid} and {repo_slug}"),
     ("/x/{uid!r}", "uses a placeholder other than"),
     ("/x/{uid", "uses a placeholder other than"),
+    # A format spec on an allowed name is refused too (#1562's last lens pass).
+    ("/x/{uid:d}", "'/x/{uid:d}' uses a placeholder other than {uid} and {repo_slug}"),
 ])
 def test_a_control_root_the_launch_cannot_expand_is_named(control_root, reason):
+    # The root is listed in scratch.roots, so the scratch-roots check, which runs
+    # first, passes and the message asserted is the placeholder one.
     problem = kit_doctor.inspect_lens_boundary(
         {"review": {"fallback_panel": {"lenses": _ROSTER, **_host(control_root=control_root)}},
          "scratch": {"roots": [control_root]}}, platform="darwin")
     assert problem is not None and reason in problem, problem
+
+
+def test_a_control_root_using_repo_slug_is_accepted():
+    control_root = "/private/tmp/dkr-{uid}/{repo_slug}"
+    assert kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **_host(control_root=control_root)}},
+         "scratch": {"roots": [control_root]}}, platform="darwin") is None
+
+
+def test_the_subscription_route_softens_a_missing_boundary_without_hiding_it():
+    """#1534 step 2: with operator logins configured, those logins' own pull
+    requests keep a panel on the subscription route, so the doctor says so, and
+    still names the missing boundary every other pull request needs."""
+    panel = {"lenses": _ROSTER, "subscription_route": {"operator_logins": ["operator"]}}
+    problem = kit_doctor.inspect_lens_boundary({"review": {"fallback_panel": panel}}, platform="linux")
+    assert problem is not None
+    assert "neither worker_launcher.claude nor host_sandbox is configured" in problem
+    assert "except for pull requests authored by operator" in problem
+    assert "operator subscription route" in problem
+
+
+@pytest.mark.parametrize("logins", [[], None, [""], "operator", [1]])
+def test_an_empty_or_malformed_login_list_keeps_the_plain_warning(logins):
+    panel = {"lenses": _ROSTER, "subscription_route": {"operator_logins": logins}}
+    problem = kit_doctor.inspect_lens_boundary({"review": {"fallback_panel": panel}}, platform="linux")
+    assert problem is not None and "fallback panel is unavailable until a boundary is set" in problem
+    assert "subscription route" not in problem
 
 
 def test_the_host_sandbox_off_macos_is_named():
