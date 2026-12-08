@@ -237,10 +237,59 @@ class Registry:
             return [*found, "policy (stored value is not a mapping)"]
         after = self.retirement_policy(self.policy)
         for key in sorted(set(before) | set(after)):
+            if key == "roots" and self.roots_widened(before.get(key), after.get(key)):
+                continue
             if key not in before or key not in after or before[key] != after[key]:
                 show = [json.dumps(side[key]) if key in side else "absent" for side in (before, after)]
                 found.append(f"policy {key} (stored {show[0]}, current {show[1]})")
         return found
+
+    @staticmethod
+    def roots_widened(stored: object, current: object) -> bool:
+        """Whether current scratch.roots only adds templates to the stored ones (#1494).
+
+        Adding a root puts no stored path outside the policy, so an inventory
+        recorded before it loads again; its authority stays its stored roots
+        (stored_roots), while protection checks read the current, wider set.
+        Inputs that share this shape, and what each does:
+        - current adds a root (#1488's widening): accepted.
+        - identical lists: equal anyway, accepted.
+        - same templates reordered, or a stored duplicate: accepted; the set
+          of roots, which is all any check reads, is unchanged or widened.
+        - empty stored list: accepted; such an inventory authorizes no root.
+        - a stored root missing from current (narrowed or changed): refused,
+          with the usual `policy roots` reason.
+        - a new root nested in, or holding, a stored root: accepted here;
+          the round in it was allocated under the stored root and classify's
+          configured-root check keeps any entry that holds the new root.
+        - stored or current not a list of strings, or the key absent on one
+          side: refused, with the usual reason.
+        Templates are compared as written, before expansion, as before.
+        """
+        def templates(value: object) -> set[str] | None:
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return None
+            return set(value)
+
+        old, new = templates(stored), templates(current)
+        return old is not None and new is not None and old <= new
+
+    def stored_roots(self, record: dict, namespace: Path) -> list[str]:
+        """The record's own scratch.roots, expanded: the only roots it holds authority in (#1494)."""
+        raw = record["policy"].get("roots") if isinstance(record.get("policy"), dict) else None
+        if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+            raise sweep.ConfigError("session policy roots must be a list of path strings")
+        return [sweep.expand_root(item, root=namespace).rstrip("/") or "/" for item in raw]
+
+    def require_stored_root(self, record: dict, entry: dict) -> None:
+        """Refuse a round outside the inventory's recorded roots (#1494).
+
+        Authority is the recorded roots, not the current ones: a widened policy
+        loads the record but grants it no new root. The sweeper's checks still
+        read the current, wider roots, so an added root is also protected.
+        """
+        if entry["receipt"]["root"] not in self.stored_roots(record, Path(entry["namespace"])):
+            raise sweep.ConfigError("review round root is not one of this inventory's recorded scratch.roots")
 
     @staticmethod
     def check_journal(record: dict) -> None:
@@ -296,7 +345,8 @@ class Registry:
         number (schema 1, or a schema 2 record bound to the "device" kind) can
         never load again. Reconcile accepts that one difference and nothing
         else: schema, id, inode and policy (which carries the canonical common
-        dir) must still match. It rebinds to ``stable_identity`` and schema 2,
+        dir) must still match, except that scratch.roots may have gained a root
+        (roots_widened). It rebinds to ``stable_identity`` and schema 2,
         and retires no data. Every recorded round and worktree path must be
         absent and no worktree still registered with Git; a present one refuses,
         because its own recorded identity carries the old device too and
@@ -374,7 +424,8 @@ class Registry:
             raise sweep.ConfigError("session policy must be a mapping")
         # Only grace_seconds is irrelevant: registered retirement always uses
         # grace zero. Roots, dependency repositories, registry and common dir
-        # still bind authority; unknown future keys also remain bound. Preserve
+        # still bind authority; unknown future keys also remain bound. Roots
+        # bind as a set that may only grow (roots_widened, #1494). Preserve
         # the original policy in the record/token for audit and retry stability.
         return {key: value for key, value in policy.items() if key != "grace_seconds"}
 
@@ -599,6 +650,11 @@ class Registry:
             ids = ", ".join(r["receipt"]["id"] for r in pending)
             raise sweep.ConfigError(f"earlier round {ids} is not retired; retire it with seal, preview "
                                     "and apply --round, or pass --keep-previous <reason>")
+        # A widened policy loads an older inventory (#1494), but a root added
+        # since it was recorded is not one it holds authority in.
+        if root.rstrip("/") not in self.stored_roots(record, self.repo):
+            raise sweep.ConfigError("review round root is not one of this inventory's recorded "
+                                    "scratch.roots; start a new session for the current roots")
         for entry in pending:
             entry["kept"] = keep_previous.strip()
         receipt = sweep.create_review_round(root, head, self.settings, self.repo)
@@ -1000,7 +1056,7 @@ class Registry:
                 if reason:
                     action = "kept"
             outcomes.append({"path": str(path), "action": action, "reason": reason})
-        outcomes += [self.round_outcome(entry) for entry in record["rounds"]]
+        outcomes += [self.round_outcome(record, entry) for entry in record["rounds"]]
         measure(outcomes, record["id"])
         return {"session": record["id"], "paths": outcomes, "active_users": active,
                 "evidence": record["seal"], "evidence_summary": self.evidence_summary(record),
@@ -1013,7 +1069,7 @@ class Registry:
                                   for r in record["rounds"]],
                        "worktrees": record["worktrees"], "pids": record["pids"], "seal": seal})
 
-    def round_outcome(self, entry: dict) -> dict:
+    def round_outcome(self, record: dict, entry: dict) -> dict:
         receipt = entry["receipt"]
         # A round already recorded removed whose path is gone has nothing left
         # to act on, so its root is not re-validated: reconcile leaves the old
@@ -1069,10 +1125,12 @@ class Registry:
                      for raw in self.settings.roots]
             if receipt["root"] not in roots:
                 raise sweep.ConfigError("review round root is not an expanded scratch.roots entry")
+            self.require_stored_root(record, entry)
             if _absent(receipt["root"]):
                 return {"path": receipt["path"], "action": "absent", "unverified": True,
                         "reason": "round and its scratch root are both gone"}
         sweep._round_root(receipt["root"], self.settings, Path(entry["namespace"]))
+        self.require_stored_root(record, entry)
         if sweep.bound_identity(receipt["root_identity"], receipt["root"]) is None:
             if round_gone:
                 return {"path": receipt["path"], "action": "absent", "unverified": True,
@@ -1101,7 +1159,7 @@ class Registry:
         entry = self.round_entry(record, round_id)
         self.verify_seal(record, entry.get("seal"))
         active = active_users([entry["receipt"]["path"]], record["pids"])
-        outcomes = [self.round_outcome(entry)]
+        outcomes = [self.round_outcome(record, entry)]
         measure(outcomes, record["id"])
         # The token binds this round's receipt and seal (less tombstones) plus the inventory's
         # registered writers, never the other rounds, which stay unaffected.

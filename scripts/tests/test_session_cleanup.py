@@ -1354,6 +1354,11 @@ def renumber(monkeypatch, *, inode=0):
     monkeypatch.setattr(cleanup.sweep, "_identity", shifted)
 
 
+def first_round(registry, record):
+    current = registry.load(record["id"])
+    return current, current["rounds"][0]
+
+
 def stored(registry, record):
     return json.loads((registry.location(record["id"]) / "session.json").read_text())
 
@@ -1651,7 +1656,7 @@ def test_removing_absent_round_with_a_changed_root_is_absent(device_session):
     edited["rounds"][0].update(status="removing", approval="persisted")
     edited["rounds"][0]["receipt"]["root_identity"][1] -= 1
     registry.save(edited)
-    assert registry.round_outcome(registry.load(record["id"])["rounds"][0])["action"] == "absent"
+    assert registry.round_outcome(*first_round(registry, record))["action"] == "absent"
 
 
 def test_removed_round_whose_path_reappeared_keeps_its_checks(device_session):
@@ -1665,7 +1670,7 @@ def test_removed_round_whose_path_reappeared_keeps_its_checks(device_session):
     # Either refusal shows the checks ran: APFS gives the new directory a new
     # inode ("replaced"), while ext4 may reuse it, and the missing marker refuses.
     with pytest.raises(cleanup.sweep.ConfigError, match="round was replaced|round marker missing"):
-        registry.round_outcome(registry.load(record["id"])["rounds"][0])
+        registry.round_outcome(*first_round(registry, record))
     assert sentinel.read_text() == "replacement data"
 
 
@@ -1763,7 +1768,7 @@ def test_schema_1_record_keeps_loading_on_its_pair(session):
     task = task_tree(registry, root)
     registry.track_worktree(current, task, "git")
     assert registry.load(record["id"])["worktrees"][0]["identity"] == cleanup.sweep.stable_identity(str(task))
-    assert registry.round_outcome(current["rounds"][0])["action"] == "eligible"
+    assert registry.round_outcome(current, current["rounds"][0])["action"] == "eligible"
     assert Path(receipt["path"]).is_dir()
 
 
@@ -2513,7 +2518,7 @@ def test_an_absent_root_outside_the_configured_roots_refuses(session):
     edited["rounds"][0]["receipt"]["path"] = str(root / "not-a-root" / "round")
     registry.save(edited)
     with pytest.raises(cleanup.sweep.ConfigError, match="not an expanded scratch.roots entry"):
-        registry.round_outcome(registry.load(record["id"])["rounds"][0])
+        registry.round_outcome(*first_round(registry, record))
 
 
 def test_an_uninspectable_root_is_not_absent(session, monkeypatch):
@@ -3087,3 +3092,153 @@ def test_the_seal_size_refusal_counts_only_unretired_earlier_items(session, monk
                        match=r"each of its 1 retained items and the 2 unretired items earlier seals hold"):
         registry.seal_round(registry.load(record["id"]), third["id"], {"evidence_complete": True, "retain": [
             {"source": str(report), "kind": "report", "requires": [], "exception": EXCEPTION}]})
+
+
+# --------------------------------------------------------------------------- #
+# a widened scratch.roots policy (#1494)
+# --------------------------------------------------------------------------- #
+
+def with_roots(registry, roots):
+    """A Registry for the same repository whose scratch.roots lists exactly `roots`."""
+    config = registry.repo / "cleanup.yaml"
+    lines = "".join(f"    - {root}\n" for root in roots)
+    config.write_text(f"scratch:\n  session_registry: cleanup-sessions\n  roots:\n{lines}"
+                      "  grace_window: 24h\n  worktree_repos:\n    - .\n")
+    return cleanup.Registry(registry.repo, config)
+
+
+def head(registry):
+    return cleanup.git(registry.repo, "rev-parse", "HEAD")
+
+
+def added_root(registry, root):
+    added = f"{root}/added/{{repo_slug}}"
+    Path(cleanup.sweep.expand_root(added, root=registry.repo)).mkdir(parents=True)
+    return added
+
+
+def test_widened_roots_load_and_retire_under_the_recorded_root(session):
+    registry, record, root = session
+    receipt = allocate(registry, record)
+    seal(registry, record, receipt)
+    widened = with_roots(registry, [*registry.settings.roots, added_root(registry, root)])
+    current = widened.load(record["id"])
+    assert {item["id"]: item for item in widened.inventories()}[record["id"]].get("unavailable") is None
+    assert apply(widened, current)["complete"]
+    assert not Path(receipt["path"]).exists()
+
+
+@pytest.mark.parametrize("order", ["reordered", "duplicated"])
+def test_reordered_or_duplicated_roots_still_load(session, order):
+    registry, record, root = session
+    stored = registry.settings.roots
+    if order == "duplicated":
+        record["policy"]["roots"] = [*stored, *stored]
+        registry.save(record)
+        current = with_roots(registry, stored)
+    else:
+        # The same two roots in the other order: no root added, only the order differs.
+        both = [*stored, added_root(registry, root)]
+        record = with_roots(registry, both).start()
+        current = with_roots(registry, both[::-1])
+    current.load(record["id"])
+
+
+def test_widened_session_refuses_a_round_in_the_added_root(session):
+    registry, record, root = session
+    widened = with_roots(registry, [*registry.settings.roots, added_root(registry, root)])
+    current = widened.load(record["id"])
+    target = cleanup.sweep.expand_root(widened.settings.roots[1], root=widened.repo)
+    with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+        widened.allocate(current, target, head(widened))
+    assert not widened.load(record["id"])["rounds"]
+    assert not any(Path(target).iterdir())
+    recorded = cleanup.sweep.expand_root(widened.settings.roots[0], root=widened.repo)
+    Path(recorded).mkdir(parents=True, exist_ok=True)
+    assert widened.allocate(current, recorded, head(widened))
+
+
+@pytest.mark.parametrize("scope", ["round", "inventory"])
+def test_round_outside_the_recorded_roots_refuses_preview(session, scope):
+    registry, record, root = session
+    widened = with_roots(registry, [*registry.settings.roots, added_root(registry, root)])
+    fresh = widened.start()
+    target = cleanup.sweep.expand_root(widened.settings.roots[1], root=widened.repo)
+    receipt = widened.allocate(fresh, target, head(widened))
+    seal(widened, fresh, receipt, scope=receipt["id"] if scope == "round" else None)
+    fresh = widened.load(fresh["id"])
+    fresh["policy"]["roots"] = registry.settings.roots[:1]  # a subset: it still loads
+    widened.save(fresh)
+    current = widened.load(fresh["id"])
+
+    def refused():
+        with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+            if scope == "round":
+                widened.preview_round(current, receipt["id"])
+            else:
+                widened.preview(current)
+        with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+            if scope == "round":
+                widened.apply_round(current, receipt["id"], "any", True)
+            else:
+                widened.apply(current, "any", True)
+
+    refused()
+    assert Path(receipt["path"]).exists()
+    shutil.rmtree(target)  # round and root gone: the absent route, which would mark it removed
+    refused()
+    assert widened.load(fresh["id"])["rounds"][0]["status"] == "allocated"
+
+
+@pytest.mark.parametrize("change", ["narrowed", "changed"])
+def test_narrowed_or_changed_roots_stay_refused(session, change):
+    registry, record, root = session
+    original = registry.settings.roots[0]
+    extra = added_root(registry, root)
+    if change == "narrowed":
+        two = with_roots(registry, [original, extra])
+        record = two.start()
+        current = with_roots(registry, [original])
+    else:
+        current = with_roots(registry, [extra])
+    with pytest.raises(cleanup.sweep.ConfigError, match="identity or cleanup policy changed") as refused:
+        current.load(record["id"])
+    assert "policy roots (stored" in str(refused.value)
+
+
+@pytest.mark.parametrize("value", ["absent", "a string", [1], [["x"]], {"a": 1}, None])
+def test_malformed_stored_roots_are_refused_by_name(session, value):
+    registry, record, root = session
+    if value == "absent":
+        del record["policy"]["roots"]
+    else:
+        record["policy"]["roots"] = value
+    registry.save(record)
+    widened = with_roots(registry, [*registry.settings.roots, added_root(registry, root)])
+    with pytest.raises(cleanup.sweep.ConfigError, match="policy roots") as refused:
+        widened.load(record["id"])
+    if value == "absent":
+        assert "policy roots (stored absent" in str(refused.value)
+    listed = {item["id"]: item for item in widened.inventories()}
+    assert "policy roots" in listed[record["id"]]["unavailable"]
+
+
+@pytest.mark.parametrize("change", ["widened", "narrowed"])
+def test_reconcile_accepts_widened_roots_only(device_session, monkeypatch, change):
+    registry, record, root = device_session
+    vanished_round(registry, record)
+    original = registry.settings.roots[0]
+    extra = added_root(registry, root)
+    if change == "narrowed":
+        record["policy"]["roots"] = [original, extra]
+        registry.save(record)
+        current = with_roots(registry, [original])
+    else:
+        current = with_roots(registry, [original, extra])
+    renumber(monkeypatch)
+    if change == "widened":
+        plan = current.reconcile_plan(record["id"])[1]
+        assert all(item.startswith("device ") for item in plan["differences"])
+    else:
+        with pytest.raises(cleanup.sweep.ConfigError, match="only a changed device number"):
+            current.reconcile_plan(record["id"])
