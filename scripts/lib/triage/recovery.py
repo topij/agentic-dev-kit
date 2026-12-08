@@ -783,14 +783,15 @@ def merged_sweep_shape(parsed: Any) -> dict[str, Any] | None:
     on reconciliation for good. The common cause is a sweep PR that needed a fix
     commit and moved its head off the engine's, which reads back `ambiguous`; a
     `pr-watch` left `failed`, `ambiguous` or `attempting` at the engine's own
-    head holds the same way. Read from the state alone, so an ordinary valid
-    state never reaches the forge: phase `forge-finalize`, every tracker and
-    notification operation and every writing forge operation verified with a
-    settled attempt log, and after them only read-only operations, the last of
-    which is neither `verified` nor `unsettled`. An `unsettled` watch is the
-    ordinary wait for checks, which `resume` retries, so it is not stuck
-    (#1505 review F1). Returns the pull request's URL, branch and engine
-    head from the verified `pull-request` read-back.
+    head holds the same way. Read from the state alone: phase
+    `forge-finalize`, every tracker and notification operation and every
+    writing forge operation verified with a settled attempt log, and after them
+    only read-only operations, the last of which is neither `verified` nor
+    `unsettled`. An `unsettled` watch is the ordinary wait for checks, which
+    `resume` retries, so it is not stuck (#1505 review F1); whether its pull
+    request merged anyway is for the forge to say, through
+    `unsettled_watch_shape` (#1568). Returns the pull request's URL, branch and
+    engine head from the verified `pull-request` read-back.
     """
     return _sweep_finalize_shape(parsed, lambda tail: tail[-1].get("status") not in {"verified", "unsettled"})
 

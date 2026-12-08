@@ -2419,9 +2419,13 @@ def test_the_captured_plan_decides_the_recover_wording(
 
 
 @pytest.mark.evidence
-@pytest.mark.parametrize("landed", [False, True], ids=["sweep-not-in-git", "sweep-in-git"])
+@pytest.mark.parametrize(
+    ("landed", "merged_at"),
+    [(False, None), (True, None), (True, "2026-11-18T10:00:00Z")],
+    ids=["sweep-not-in-git", "sweep-in-git", "sweep-in-git-merged-false-with-time"],
+)
 def test_recover_still_names_resume_for_a_watch_waiting_on_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, landed: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, landed: bool, merged_at: str | None
 ) -> None:
     """An `unsettled` watch on a pull request the forge reads back as still open
     is the ordinary wait for checks, which `resume` retries, so `recover` refuses
@@ -2432,7 +2436,9 @@ def test_recover_still_names_resume_for_a_watch_waiting_on_checks(
     if landed:
         _land_fixed_sweep(stuck)
     forge = FakeForge([])
-    forge.pull_request_read_back = {**stuck["merged"], "merged": False, "mergedAt": None}
+    # `merged: false` with a `mergedAt` is not a merge: each of the two fields
+    # refuses on its own.
+    forge.pull_request_read_back = {**stuck["merged"], "merged": False, "mergedAt": merged_at}
     refused = run("recover", context="interactive", request={}, start=stuck["root"], forge=forge)
     assert (refused["detail"], refused["resume_action"]) == ("captured state is valid; recovery refused", "resume")
     assert refused.get("recovery_plan") is None

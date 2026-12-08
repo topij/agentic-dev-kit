@@ -19,6 +19,6 @@ A consumer that accepts only the three earlier action names must accept the new 
 `recover` on such a state (its last watch neither `verified` nor `unsettled`) now refuses,
 until the merge is proven, with `sweep pull request watch cannot complete and its merged
 sweep is not proven; recovery refused`, where it used to say `captured state is valid;
-recovery refused` and name `resume`. An `unsettled` watch still gets the old refusal. A custom `ForgeProvider` must answer
+recovery refused` and name `resume`. An `unsettled` watch still gets the old refusal while its pull request is open (see `triage-unsettled-watch-merged.md` for one that merged). A custom `ForgeProvider` must answer
 the new `pull-request-read-back` authority action, with the `gh pr view` fields plus
 `merged`, before it can use this route.
