@@ -3289,11 +3289,11 @@ def _reconciled_tracker_log(identifier: str) -> list[dict]:
     ]
 
 
-def test_the_finished_run_route_keeps_a_reconciled_tracker_create_held() -> None:
-    """#1568 admits a reconciled tracker create only on the `forge-finalize`
-    shapes. The same log, settled there, keeps a finished run held: the case
-    `tracker-reconciled` below refuses because the route is strict, not because
-    the log is malformed."""
+def test_the_tracker_reconciled_case_holds_a_log_the_forge_finalize_shapes_settle() -> None:
+    """A precondition of `test_terminal_evidence_refuses_anything_unfinished`'s
+    `tracker-reconciled` case: its log is one `_tracker_log_settled` settles
+    (#1568), so that case's refusal comes from the finished-run route's strict
+    rule, not from a malformed log."""
     from triage.recovery import _tracker_log_settled
 
     state = _unfinished("tracker-reconciled")

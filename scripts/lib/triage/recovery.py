@@ -459,11 +459,14 @@ def _attempt_log_settled(
     finalization attempt's `intent_digest` (the default), or for the top-level
     tracker log `_tracker_pairing`.
 
-    `reconciled_identifiers` is given only for the tracker log, by
-    `_tracker_log_settled`. With it, an `attempting` entry answered `failed` or
-    `ambiguous` is also settled when `resume` later reconciled it: see
-    `_reconciled_end`. Without it, as for every finalization log, such an
-    answer leaves the log unsettled.
+    `reconciled_identifiers` is given only by `_tracker_log_settled`, for the
+    tracker log of the `forge-finalize` shapes, and only when the state's
+    `verified_tracker_identifiers` is a list of strings. With it, an
+    `attempting` entry answered `failed` or `ambiguous` is also settled when
+    `resume` later reconciled it: see `_reconciled_end`. Without it, such an
+    answer leaves the log unsettled: so it is for every finalization log, the
+    finished-run route's tracker log, and a tracker log whose identifier list
+    is not all strings.
     """
     if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
         return False
@@ -517,7 +520,9 @@ def _reconciled_end(
     Returns the index after the `verified` entry. These keep the log unsettled
     (None), so the state stays held:
 
-    - no `reconciled_identifiers`: every log but the tracker log;
+    - no `reconciled_identifiers`: every finalization log, the finished-run
+      route's tracker log (`_terminal_evidence`), and a tracker log whose
+      `verified_tracker_identifiers` is not a list of strings;
     - a trailing `failed` or `ambiguous` with no `verified` after it, which may
       be a ticket still to be found;
     - any entry in the run that pairs under another key, or under none;

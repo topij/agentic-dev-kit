@@ -420,8 +420,9 @@ attempt logs, and after them only `pr-watch`, or `pr-watch` then `merge-read-bac
 last of which is neither `verified` nor `unsettled`. Both of those only read.
 In the top-level tracker log, and only there, a create that `resume` reconciled counts as
 settled (#1568): an `attempting` entry answered `failed` or `ambiguous`, then any number
-of `ambiguous` entries and one `verified`, all consecutive and all with the same
-`candidate_id` and `proposal_digest`, where the `verified` entry and its read-back name
+of `ambiguous` entries and one `verified`, all consecutive and all with the same pairing
+key (as above: the `intent_digest` when an entry carries one, else `candidate_id` and
+`proposal_digest`), where the `verified` entry and its read-back name
 the same identifier and that identifier is in `verified_tracker_identifiers`. That is the
 log `resume` writes when it reads a lost create back exactly. A trailing `failed` or
 `ambiguous`, a reconciled identifier the state does not list as verified, or any entry
