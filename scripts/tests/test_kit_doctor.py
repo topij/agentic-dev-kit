@@ -9917,3 +9917,20 @@ def test_a_git_that_times_out_reads_as_exit_one(tmp_path, monkeypatch):
     done = kit_doctor._git_run(tmp_path, "ls-remote", "origin", "HEAD", timeout=120)
     assert (done.returncode, done.stdout, done.stderr) == (1, "", "git ls-remote origin HEAD timed out after 120s")
     assert seen["timeout"] == 120 and seen["stdin_text"] == "" and seen["env"] is kit_doctor._git_env()
+
+
+def test_the_subscription_route_does_not_hold_definitions_for_a_boundary(tmp_path, capsys):
+    """#1534 step 2: route lenses run the generated definitions in the operator's
+    session, so the remedy no longer says to wait for a boundary first."""
+    root = _fake_repo(tmp_path / "repo")
+    config_path = root / "config/dev-model.yaml"
+    config_path.write_text(config_path.read_text() +
+        "review:\n  fallback_panel:\n    lenses:\n      - name: adversarial\n"
+        "    subscription_route:\n      operator_logins: [operator]\n")
+    manifest = _manifest({"scripts/check_doc_budget.py": kit_doctor.sha256_of(root / "scripts/check_doc_budget.py")})
+    _write(root / "kit-manifest.json", json.dumps(manifest))
+    assert kit_doctor.main(["--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "except for pull requests authored by operator" in out
+    assert "configure a credential-free boundary first" not in out
+    assert "before generating it" not in out

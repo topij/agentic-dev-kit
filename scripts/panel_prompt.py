@@ -1772,8 +1772,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=[SUBSCRIPTION_ROUTE],
         default=None,
         help="prompt only: the reviewer runs as a subagent in the operator's session "
-        "with no credential-free boundary (#1534); record its receipt with "
-        "pr_watch.py --record-review ... --route subscription. Refused with --launch",
+        "with no credential-free boundary (#1534); record its receipt on pr_watch.py's "
+        "subscription route. Refused with --launch",
     )
     parser.add_argument(
         "--verifier",

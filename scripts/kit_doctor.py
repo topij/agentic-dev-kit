@@ -1292,6 +1292,8 @@ class Report:
     compute_problems: list[str] = field(default_factory=list)
     # Why a configured panel has no credential-free boundary (#1534); advisory.
     lens_boundary_problem: str | None = None
+    # The logins the operator subscription route admits (#1534); empty is off.
+    subscription_route_logins: list[str] = field(default_factory=list)
 
     @property
     def drifted(self) -> list[FileStatus]:
@@ -3073,16 +3075,15 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
         why = _host_sandbox_problem(config, sandbox, platform)
         if why is None:
             return None
-    logins = get(config, "review.fallback_panel.subscription_route.operator_logins", None)
-    if (isinstance(logins, list) and logins
-            and all(isinstance(login, str) and login.strip() for login in logins)):
+    logins = subscription_route_logins(config)
+    if logins:
         return (
             f"review.fallback_panel: {why}, so no credential-free boundary is "
             "configured. Lens definitions grant Bash only, and each lens stops before "
             "its first command inside a boundary: the fallback panel is unavailable "
             "until a boundary is set (host_sandbox on macOS, or an absolute "
             "worker_launcher.claude), except for pull requests authored by "
-            f"{', '.join(login.strip() for login in logins)}, which may use the "
+            f"{', '.join(logins)}, which may use the "
             "operator subscription route. See fallback-review-panel.md, "
             "*Credential-free reviewer execution* and *Operator subscription route*"
         )
@@ -3093,6 +3094,15 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
         "(host_sandbox on macOS, or an absolute worker_launcher.claude). See "
         "fallback-review-panel.md, *Credential-free reviewer execution*"
     )
+
+
+def subscription_route_logins(config: dict) -> list[str]:
+    """The operator subscription route's logins, or [] when it is off or malformed."""
+    logins = get(config, "review.fallback_panel.subscription_route.operator_logins", None)
+    if (isinstance(logins, list) and logins
+            and all(isinstance(login, str) and login.strip() for login in logins)):
+        return [login.strip() for login in logins]
+    return []
 
 
 def _host_sandbox_problem(config: dict, sandbox: object, platform: str) -> str | None:
@@ -3234,8 +3244,9 @@ You are the **{lens}** lens of the fallback review panel
 (`docs/agentic-dev-kit/fallback-review-panel.md`). You did NOT write the change under
 review. Your launch prompt carries the contract, the revision, the diff, and your
 focus; follow it exactly, and report what you reviewed before any finding.
-Use Bash only in the strict host sandbox or credential-free worker established by the cockpit.
-If the cockpit has not established that boundary, stop before the first command.
+Use Bash only in the strict host sandbox or credential-free worker established by the cockpit,
+or, when your launch prompt says you run on the operator subscription route, under that route's rules.
+Otherwise, if the cockpit has not established that boundary, stop before the first command.
 """
     return "\n".join(front) + "\n" + body
 
@@ -3754,6 +3765,7 @@ def inspect(
         codex_models=inspect_codex_models(config),
         compute_problems=inspect_compute(config),
         lens_boundary_problem=inspect_lens_boundary(config),
+        subscription_route_logins=subscription_route_logins(config),
         narrative_rendered=narrative,
         narrative_missing=tuple(narrative_missing),
         baseline_trusted=trusted,
@@ -4097,15 +4109,18 @@ def render(report: Report) -> str:
             "    (the cockpit allow-list is hand-written — ./init.sh prints the "
             "rule for your engines dir; this check never writes it)"
         )
+    # Definitions wait for a boundary only when nothing can use them without one:
+    # the subscription route's lenses run them in the operator's session (#1534).
+    wait_for_boundary = bool(report.lens_boundary_problem) and not report.subscription_route_logins
     for definition in report.lens_definitions:
         mark, text = {
             "current": ("✓", definition.detail),
             "missing": ("⚠", f"{definition.detail} — generate it before the next session"
-                        if not report.lens_boundary_problem else
+                        if not wait_for_boundary else
                         f"{definition.detail} — configure a boundary (lens boundary, below) "
                         "before generating it"),
             "stale": ("⚠", f"{definition.detail} — inspect and regenerate it"
-                      if not report.lens_boundary_problem else
+                      if not wait_for_boundary else
                       f"{definition.detail} — configure a boundary (lens boundary, below) "
                       "before regenerating it"),
             "unreadable": ("⚠", f"unreadable — {definition.detail}"),
@@ -4124,7 +4139,7 @@ def render(report: Report) -> str:
         for definition in report.lens_definitions
     ):
         remedy = _lens_definition_remedy(report.inspection_root, report.engines_dir)
-        if report.lens_boundary_problem:
+        if wait_for_boundary:
             # The same report says the panel is unavailable without a boundary, so
             # the generate/regenerate remedy waits for one (#1562 lens review).
             remedy = ("    (configure a credential-free boundary first: generated lens "

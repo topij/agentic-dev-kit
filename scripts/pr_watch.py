@@ -5441,11 +5441,22 @@ def subscription_route_problem(facts: object, logins: list[str]) -> str | None:
     return None
 
 
-def check_subscription_route(pr: int) -> str | None:
-    """Fetch and judge the subscription route for ``pr``; every failure refuses."""
+def check_subscription_route(pr: int, base: object = None) -> str | None:
+    """Fetch and judge the subscription route for ``pr``; every failure refuses.
+
+    With ``base`` (the poll's ``baseRefOid``) the logins are read first, so a
+    route that is off costs no forge read. Without it the base comes from the
+    same forge read as the other facts.
+    """
     try:
+        if base is not None:
+            logins = subscription_route_logins(base)
+            if not logins:
+                return subscription_route_problem(None, logins)
         facts = fetch_route_facts(pr)
-        return subscription_route_problem(facts, subscription_route_logins(facts.get("base_sha")))
+        if base is None:
+            logins = subscription_route_logins(facts.get("base_sha"))
+        return subscription_route_problem(facts, logins)
     except Exception as exc:  # noqa: BLE001 — an unreadable input never qualifies
         return f"the route's inputs could not be read: {_flat(exc, 200)}"
 
@@ -5886,6 +5897,8 @@ def build_report(
       verdict for this poll. Left unset, the route counts as unchecked and the
       receipt is not evidence. ``review_evidence.boundary`` names the route, and
       ``review_evidence.route_problem`` why it no longer qualifies.
+    - ``subscription_route`` — ``{qualifies, problem}`` from ``route_problem``,
+      or ``None`` when the caller did not check (#1534).
     - ``converged`` — :func:`decide_converged`: all checks green, no fresh
       comments, and not ``settling``. The **watch-loop** predicate: "is there
       more to fix?" A converged PR is NOT necessarily safe to merge.
@@ -6240,6 +6253,18 @@ def build_report(
         "merge_state": merge_state,
         "review_decision": review_decision,
         "review_evidence": review_evidence,
+        # Whether this pull request qualifies for the operator subscription route
+        # now (#1534): the cockpit reads it BEFORE dispatching route lenses, since
+        # `--record-review` checks only after they have run. Null when the caller
+        # did not check.
+        "subscription_route": (
+            None
+            if route_problem is _UNSET
+            else {
+                "qualifies": route_problem is None,
+                "problem": route_problem if isinstance(route_problem, str) else None,
+            }
+        ),
         # Which fallback pass this PR owes: see :func:`pr_review_class`. It gates
         # through one place only, the full-parent floor of a composed receipt.
         "review_class": review_class,
@@ -7555,10 +7580,11 @@ def main(argv: list[str] | None = None) -> int:
     seen = set(state.get("seen", []))
     settle_since, settle_total = read_settle_since(state, view.get("headRefOid"))
     standing_receipt = None if _under_lane_descriptor() else state.get("review_receipt")
-    # Only a receipt that records the route costs the extra forge read.
-    route_problem: object = _UNSET
-    if _uses_subscription_route(standing_receipt):
-        route_problem = check_subscription_route(pr)
+    # Every poll judges the route, for the receipt that records it and for the
+    # cockpit deciding whether it may dispatch route lenses. Off costs a local
+    # `git show` only; on adds one forge read.
+    # An absent base reads as "" and refuses without a forge read.
+    route_problem: object = check_subscription_route(pr, view.get("baseRefOid") or "")
     report = build_report(
         view,
         inline,

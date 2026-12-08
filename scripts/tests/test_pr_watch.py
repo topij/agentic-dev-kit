@@ -953,6 +953,9 @@ def test_review_receipt_must_match_current_head() -> None:
         "bots": [],
         "source": "fallback:codex",
         "head": "abc123",
+        # #1534: the subscription route's boundary and refusal, null without it.
+        "boundary": None,
+        "route_problem": None,
     }
 
 
@@ -14784,8 +14787,9 @@ def test_the_poll_checks_the_route_for_a_route_receipt(monkeypatch: pytest.Monke
     monkeypatch.setattr(pr_watch, "persist_settle_baseline", lambda pr, report: None)
     calls: list[int] = []
 
-    def check(pr: int) -> str:
+    def check(pr: int, base: object = None) -> str:
         calls.append(pr)
+        assert base == (view.get("baseRefOid") or "")
         return "the route is off"
 
     monkeypatch.setattr(pr_watch, "check_subscription_route", check)
@@ -14800,3 +14804,25 @@ def test_the_poll_checks_the_route_for_a_route_receipt(monkeypatch: pytest.Monke
     assert pr_watch.main(["9", "--json", "--no-persist"]) == 0
     assert calls == [9]
     assert captured["route_problem"] == "the route is off"
+
+
+def test_an_off_route_costs_no_forge_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(pr_watch, "subscription_route_logins", lambda base: [])
+
+    def no_read(pr: int) -> dict:
+        raise AssertionError("the forge was read for a route that is off")
+
+    monkeypatch.setattr(pr_watch, "fetch_route_facts", no_read)
+    assert "the route is off" in pr_watch.check_subscription_route(9, "a" * 40)
+
+
+def test_the_poll_reports_whether_the_route_qualifies_before_dispatch() -> None:
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    on = pr_watch.build_report(view, [], set(), route_problem=None, **_settled(view))
+    off = pr_watch.build_report(view, [], set(), route_problem="the route is off", **_settled(view))
+    unchecked = pr_watch.build_report(view, [], set(), **_settled(view))
+    assert on["subscription_route"] == {"qualifies": True, "problem": None}
+    assert off["subscription_route"] == {"qualifies": False, "problem": "the route is off"}
+    assert unchecked["subscription_route"] is None

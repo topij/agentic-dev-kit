@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "bbcc6967322e29738d527c000f04a36807f9d48b9052e1ebd77e3df939bc1aaf"
+      "sha256": "054b69f23fecb630c8041eeba4b914e4454c3eff8da4dcc1fccb370023ee7eef"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -203,7 +203,7 @@
     },
     "init.sh": {
       "role": "installer",
-      "sha256": "86495dfd937eeb065bee62914942e0b9d3a3405eca07154efc5b39e44a0ddbdb"
+      "sha256": "1bf425b6a63dea9115480cb9d58d5cad4cc810e2eb3e21a739c5da5690cf4b86"
     },
     "scripts/archive_plan_sessions.py": {
       "role": "engine",
@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "1deb7a483b3f82257268e5d2068f8080f3f96d7a79c71514503160ccf760768a"
+      "sha256": "dff28f938bef975893bb7459483643116608ebf75d08461c0ee47fa37714fa76"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -713,11 +713,11 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "786cde12aa48120c706e6eaea2b4284bdabcee911b58158739535a189e265d71"
+      "sha256": "90aa6de6f1b3294c71c50e6fc07a6aa079b6f0d3a30fd40a1dfbec0d65a8c4a4"
     },
     "scripts/pr_watch.py": {
       "role": "engine",
-      "sha256": "be36f12338d82e4f1f3946446cc614e500412b44316d433cd6081e4ad7d30127"
+      "sha256": "a9a55703f73abe262ad9fee0e5a1c5a93f2f641770f278af4408f2a133dc51ba"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -769,7 +769,7 @@
     },
     "scripts/tests/fixtures/init-config.json": {
       "role": "test",
-      "sha256": "f091b305829780b63f13376336b233452a4d2b3030405bdf1f6b709ddae5a50c"
+      "sha256": "5d6c11206e2d3a7c06ba002dea0567bd3021d9cd1d44d7a86f5ad8575034519d"
     },
     "scripts/tests/fixtures/shipped-registrations/claude-settings.json": {
       "role": "test",
@@ -833,7 +833,7 @@
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "e4edca9d1dfb125bb69fe2036f5e94a4f0a156b809d76abd3899794de73d5e42"
+      "sha256": "88c94d00f1867052e18269d8772ccd8cf1ca56b694f510b64ec43c4c5ddb3d98"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",
@@ -889,7 +889,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "f7470faf5084c6a942f89e36a48ff910dea94232296ff1598d218809646018eb"
+      "sha256": "7520b5a46d4ac3d836b583d77df74a20ba0a8c988e8bed51545d336676b3ae13"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",

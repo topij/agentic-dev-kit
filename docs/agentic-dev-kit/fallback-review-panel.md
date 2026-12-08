@@ -901,7 +901,15 @@ documented here, not detected. The forge records who opened a pull request, not
 who wrote its commits. A pull request the operator opens with someone else's
 commits therefore qualifies.
 
-**Running it.** Assemble each prompt with `panel_prompt.py --route subscription`,
+The route is for Claude only. It relies on the generated Claude lens definitions,
+whose text allows the route when the launch prompt names it. A Codex cockpit has no
+equivalent and keeps the boundary requirement.
+
+**Running it.** First check that the pull request qualifies, before any lens reads
+its text. `pr_watch.py <PR> --json --no-persist` reports `subscription_route`, and
+its `qualifies` must be true on a poll of the head you will review. Otherwise use a
+boundary. `--record-review` checks again, but only after the lenses have run.
+Assemble each prompt with `panel_prompt.py --route subscription`,
 and never with `--launch`, which `--route` refuses. Launch each lens as the agent
 named after it, from the operator's primary checkout. Give it the staged clone in
 an allocated round, exactly as *Running it* describes. The session then loads the
