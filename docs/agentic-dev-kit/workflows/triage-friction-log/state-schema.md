@@ -200,10 +200,17 @@ phase are forbidden earlier.
   inline code span `\[` compares equal to `[` and `\]` to `]`, on either side. Inside
   either kind of code every byte stays exact. Backslash pairs are read left to right, so
   an escaped backslash before a bracket (`\\[`) keeps its bytes, and no other escape
-  is relaxed. A code span is a run of backticks closed by the next run of the same
-  length within one block: a backtick escaped by a backslash opens none. An opening run
-  with no closing run leaves the rest of its block exact. Fences count as for markers, so
-  a bracket in indented or list-nested code is relaxed as well. That is what an *exact* tracker
+  is relaxed. A `\]` followed by `(`, `[` or `:` keeps its bytes, since it could close
+  a link, an image or a reference, and a body holding a line that defines a link
+  reference (`[label]: …`) relaxes no bracket. A code span is a run of backticks closed
+  by the next run of the same length; a backtick escaped by a backslash opens none. A
+  span is looked for within a run of lines that no blank line, fence or block start
+  interrupts. Where Markdown leaves a block start open (an ordered item not numbered
+  `1`, or a list item with no content, starts a block only inside a list), both
+  readings are taken and a bracket either one puts in code stays exact; an opening run
+  with no closing run leaves the rest of its run of lines exact. Fences count as for
+  markers, so a bracket is relaxed in indented code and in code whose fence does not
+  open within three spaces of the margin, such as one inside a list item or a quote. That is what an *exact* tracker
   match means throughout this workflow; any other difference leaves the attempt
   ambiguous. The complete decision plan plus its exact attempted
   operation prefix accounts for every approved tracker payload without cross-payload or duplicate

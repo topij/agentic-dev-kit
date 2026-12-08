@@ -108,51 +108,71 @@ def _editor_list_form(body: str) -> str:
 
 _BACKTICKS = re.compile(r"`+")
 _BACKSLASH_PAIR = re.compile(r"\\(.)", re.DOTALL)
-# A line that opens a block of its own, so a code span cannot run into it from
-# the line above: a list item, an ATX heading, a quote or an ordered item.
-_BLOCK_START = re.compile(r" {0,3}(?:[-*+][ \t]|#{1,6}(?:[ \t]|$)|>|\d{1,9}[.)](?:[ \t]|$))")
+# Lines that may open a block of their own, so a code span cannot run into them
+# from the line above. Markdown does not settle every case from one line: an
+# ordered item not numbered 1, or a list item with no content, interrupts a
+# paragraph only inside a list. So there are two readings: one that ends a
+# span's search at every candidate (`_MAY_START_BLOCK`), and one that ends it
+# only where a paragraph is always interrupted (`_INTERRUPTS_PARAGRAPH`).
+_MAY_START_BLOCK = re.compile(r" {0,3}(?:[-*+](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|\d{1,9}[.)](?:[ \t]|$))")
+_INTERRUPTS_PARAGRAPH = re.compile(r" {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$)|>|1[.)][ \t]+\S)")
+# A block that is one line long, so the line after it starts a block too: an
+# ATX heading, a thematic break, or a setext underline.
+_ONE_LINE_BLOCK = re.compile(
+    r" {0,3}(?:#{1,6}(?:[ \t].*)?|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+[ \t]*|-+[ \t]*)$"
+)
+# A link reference definition, `[label]: destination`, escaped or not.
+_REFERENCE_DEFINITION = re.compile(r"(?m)^ {0,3}\\?\[[^\n]*?\\?\]:")
 
 
-def _unescape_brackets(text: str) -> str:
-    r"""Spell `\[` as `[` and `\]` as `]`, reading backslash pairs left to right.
-
-    A pair is read as a whole, so `\\[` (an escaped backslash, then a bracket)
-    keeps its bytes, and no other escape changes.
-    """
-    return _BACKSLASH_PAIR.sub(lambda pair: pair.group(1) if pair.group(1) in "[]" else pair.group(0), text)
-
-
-def _unescape_outside_code_spans(segment: str) -> str:
-    """Unescape brackets in a run of lines, except inside an inline code span.
+def _code_intervals(segment: str) -> list[tuple[int, int]]:
+    """Where a run of lines holds inline code, as [start, end) offsets.
 
     A span opens at a run of backticks (one escaped by an odd number of
-    backslashes loses that backtick) and closes at the next run of exactly
-    the same length. Should an opening run have no closing run, the rest of
-    the segment keeps its bytes: where the comparison cannot tell whether text
-    is code, it keeps that text exact.
+    backslashes loses that backtick) and closes at the next run of exactly the
+    same length. Should an opening run have no closing run, the rest of the
+    segment counts as code: where the comparison cannot tell whether text is
+    code, it keeps that text exact.
     """
-    out = []
-    position = 0
+    intervals = []
     search = 0
     while True:
         opener = _BACKTICKS.search(segment, search)
         if opener is None:
-            out.append(_unescape_brackets(segment[position:]))
-            return "".join(out)
+            return intervals
         start, end = opener.span()
-        backslashes = start - len(segment[:start].rstrip("\\"))
-        if backslashes % 2:
+        backslash = start
+        while backslash and segment[backslash - 1] == "\\":
+            backslash -= 1
+        if (start - backslash) % 2:
             start += 1
             if start == end:
                 search = end
                 continue
         closer = next((run for run in _BACKTICKS.finditer(segment, end) if len(run.group(0)) == end - start), None)
-        out.append(_unescape_brackets(segment[position:start]))
         if closer is None:
-            out.append(segment[start:])
-            return "".join(out)
-        out.append(segment[start:closer.end()])
-        position = search = closer.end()
+            intervals.append((start, len(segment)))
+            return intervals
+        intervals.append((start, closer.end()))
+        search = closer.end()
+
+
+def _unescape_brackets(text: str, after: str) -> str:
+    r"""Spell `\[` as `[` and `\]` as `]`, reading backslash pairs left to right.
+
+    A pair is read as a whole, so `\\[` (an escaped backslash, then a bracket)
+    keeps its bytes, and no other escape changes. A `\]` followed by `(`, `[`
+    or `:` keeps its bytes too: unescaped, it could close a link, an image or a
+    reference, which renders differently from a literal bracket. `after` is the
+    text that follows `text` on its line.
+    """
+    def spell(pair: re.Match[str]) -> str:
+        if pair.group(1) == "[":
+            return "["
+        if pair.group(1) == "]" and (text[pair.end():] + after)[:1] not in ("(", "[", ":"):
+            return "]"
+        return pair.group(0)
+    return _BACKSLASH_PAIR.sub(spell, text)
 
 
 def _editor_bracket_form(body: str) -> str:
@@ -160,39 +180,78 @@ def _editor_bracket_form(body: str) -> str:
 
     Linear returns a literal `[` or `]` as `\[` or `\]` (CUS-2063, 2026-12-08,
     #1563), so outside fenced code and inline code spans each escaped bracket
-    is spelled bare. Fenced code and code spans keep every byte. A fence counts
-    as `_editor_list_form` counts it. A span is looked for only within one
-    run of lines that no blank line, fence line or line opening a block of its
-    own (`_BLOCK_START`) interrupts.
+    is spelled bare (`_unescape_brackets`). Fenced code and code spans keep
+    every byte. A fence counts as `_editor_list_form` counts it. A span is
+    looked for within a run of lines that no blank line, fence line or block
+    start interrupts, under both readings of a block start; a bracket that
+    either reading puts in code keeps its bytes. A body holding a link
+    reference definition relaxes no bracket, since any `[label]` in it may be
+    a link.
     """
-    out: list[str] = []
-    segment: list[str] = []
-
-    def flush() -> None:
-        if segment:
-            out.extend(_unescape_outside_code_spans("\n".join(segment)).split("\n"))
-            segment.clear()
-
+    if _REFERENCE_DEFINITION.search(body):
+        return body
+    lines = body.split("\n")
+    offsets = []
+    position = 0
+    for line in lines:
+        offsets.append(position)
+        position += len(line) + 1
+    content: list[int] = []
     fence = ""
-    for line in body.split("\n"):
+    for index, line in enumerate(lines):
         opened = _CODE_FENCE.match(line)
         if fence:
             if (opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence)
                     and not line[opened.end():].strip()):
                 fence = ""
-            out.append(line)
         elif opened:
-            flush()
             fence = opened.group(1)
-            out.append(line)
-        elif not line.strip():
-            flush()
-            out.append(line)
         else:
-            if _BLOCK_START.match(line):
-                flush()
-            segment.append(line)
-    flush()
+            content.append(index)
+    code: list[tuple[int, int]] = []
+    for starts_block in (_MAY_START_BLOCK, _INTERRUPTS_PARAGRAPH):
+        segments: list[list[int]] = []
+        previous_one_line = False
+        for index in content:
+            line = lines[index]
+            if not line.strip():
+                continue
+            one_line = bool(_ONE_LINE_BLOCK.match(line))
+            if (not segments or previous_one_line or one_line or segments[-1][-1] != index - 1
+                    or starts_block.match(line)):
+                segments.append([])
+            segments[-1].append(index)
+            previous_one_line = one_line
+        for segment in segments:
+            first = offsets[segment[0]]
+            text = body[first:offsets[segment[-1]] + len(lines[segment[-1]])]
+            code.extend((first + start, first + end) for start, end in _code_intervals(text))
+    merged: list[list[int]] = []
+    for start, end in sorted(code):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    out = []
+    prose = set(content)
+    cursor_interval = 0
+    for index, line in enumerate(lines):
+        if index not in prose:
+            out.append(line)
+            continue
+        first, last = offsets[index], offsets[index] + len(line)
+        while cursor_interval < len(merged) and merged[cursor_interval][1] <= first:
+            cursor_interval += 1
+        pieces, cursor, scan = [], 0, cursor_interval
+        while scan < len(merged) and merged[scan][0] < last:
+            start, end = merged[scan][0] - first, min(merged[scan][1], last) - first
+            if start > cursor:
+                pieces.append(_unescape_brackets(line[cursor:start], line[start:start + 1]))
+            pieces.append(line[max(cursor, start):end])
+            cursor = max(cursor, end)
+            scan += 1
+        pieces.append(_unescape_brackets(line[cursor:], ""))
+        out.append("".join(pieces))
     return "\n".join(out)
 
 

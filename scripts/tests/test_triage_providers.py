@@ -1398,6 +1398,31 @@ def test_linear_escaped_brackets_outside_code_do_not_block_verification():
     # Inside a fence the bytes stay exact, whatever its length or character.
     ("```\n[x]\n```", "```\n\\[x\\]\n```", False),
     ("~~~~\n[x]\n```\n~~~~", "~~~~\n\\[x\\]\n```\n~~~~", False),
+    # A span closes only at a run of its own length; a shorter or longer run
+    # inside it is code.
+    ("`a`` b` [x]", "`a`` b` \\[x\\]", True),
+    ("``a` [x] ``", "``a` \\[x\\] ``", False),
+    # A shorter fence of the same character does not close a longer one.
+    ("````\n[x]\n```\n[y]\n````", "````\n[x]\n```\n\\[y\\]\n````", False),
+    # A blank line ends a span's search, keeping every line.
+    ("`a\n\n[x]", "`a\n\n\\[x\\]", True),
+    # An ordered item not numbered 1 may sit inside a paragraph, so a span
+    # may run through it; a `1.` item always starts a block.
+    ("`x\n2. y[\n` z", "`x\n2. y\\[\n` z", False),
+    ("a `x\n1. [y]", "a `x\n1. \\[y\\]", True),
+    # Inside a list it does start an item, where a span of its own holds the
+    # bracket: either reading putting a bracket in code keeps it exact.
+    ("a `x\n2. ` [y] `", "a `x\n2. ` \\[y\\] `", False),
+    # A heading is one line long: a span does not run out of it into the next.
+    ("# h `\nx `[y]`", "# h `\nx `\\[y\\]`", False),
+    ("x\n---\n`[y]`", "x\n---\n`\\[y\\]`", False),
+    # A link, an image or a reference is not a literal bracket.
+    ("see [docs](https://x.example/a)", "see \\[docs\\](https://x.example/a)", False),
+    ("![alt](https://x.example/i.png)", "!\\[alt\\](https://x.example/i.png)", False),
+    ("[a][b]", "\\[a\\][b]", False),
+    ("[a][]", "\\[a\\][]", False),
+    ("[a]: https://x.example\n[a]", "[a]: https://x.example\n\\[a\\]", False),
+    ("[a] (b) [c]", "\\[a\\] (b) \\[c\\]", True),
     # Only a bracket's escape relaxes: other escapes, a doubled backslash and a
     # removed bracket stay exact.
     ("\\\\[x]", "\\\\\\[x\\]", True),
