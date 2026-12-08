@@ -24,5 +24,6 @@ refused the state as valid (#1568).
   --enable-github-forge`. The recorded state is unchanged. A scheduled caller that
   alerts on `reconciliation` now alerts on this run.
 - The interactive flow (`finalize.md`) now runs one more finalize `resume` after
-  `pr_watch.py` reports the sweep pull request converged, and calls it merge-ready only
-  once that result shows phase `archive-sweep` and a `reviewed_head`.
+  `pr_watch.py` reports the sweep pull request converged, unless a result already names
+  its `reviewed_head`, and calls it merge-ready only once a result names a
+  `reviewed_head` equal to the pull request's head.

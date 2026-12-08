@@ -149,7 +149,7 @@
         "docs/agentic-dev-kit/workflows/triage-friction-log.md"
       ],
       "role": "workflow",
-      "sha256": "e9bfd7f12683194e545f180d936264d67627e896a254f4a0d1723604a3f2240b"
+      "sha256": "99a7aeb82e7d3130f5465c9a713235de80e725d767bfd62b69fd1e853f0a690f"
     },
     "docs/agentic-dev-kit/workflows/triage-friction-log/recovery.md": {
       "required_by": [
