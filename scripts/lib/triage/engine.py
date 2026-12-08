@@ -81,6 +81,8 @@ from .recovery import (
     resume_state_action,
     state_action_plan,
     test_gate_state_plan,
+    unsettled_watch_shape,
+    watched_pull_request_merged,
 )
 from .storage import (
     ArtifactStore,
@@ -2229,6 +2231,19 @@ def _advance_finalize(
     state, state_digest, observed = _forge_attempt(store, lease, state, state_digest, forge, next_kind, intent)
     if observed.status != "verified" or not isinstance(observed.read_back, dict):
         capabilities["forge-pr-write-readback"] = {"status": "operator-held", "mechanism": f"{next_kind} lacks authoritative verification"}
+        if (
+            next_kind == "pr-watch"
+            and observed.status == "unsettled"
+            and isinstance(observed.read_back, dict)
+            and observed.read_back.get("mergedAt")
+        ):
+            # Merged before a `resume` persisted the terminal receipt: no later
+            # watch can settle it, since `pr_watch.py` counts the merged state as
+            # a merge blocker (#1568). Name the route that can. This only words
+            # the result; the state is as `resume` recorded it.
+            capabilities["forge-pr-write-readback"]["mechanism"] = "pr-watch cannot settle: the pull request merged before its review receipt was persisted"
+            plan_out["resume_action"] = "rerun recover with the forge enabled (--enable-github-forge); it offers retire-merged-sweep-state once git proves the sweep"
+            plan_out["waiting_on"] = "reconciliation"
         return state, state_digest, "operator-held"
     _verify_forge_read_back(next_kind, intent, observed.read_back)
     if next_kind == "merge-read-back":
@@ -2353,7 +2368,13 @@ def run(
                 # longer verify, as when a fix commit moved its head (#1474):
                 # `merged_sweep_shape` reads the state alone, and only
                 # a `recover` run with the forge enabled can prove the merge.
-                stuck = merged_sweep_shape(_loads_or_none(state_raw))
+                parsed_state = _loads_or_none(state_raw)
+                stuck = merged_sweep_shape(parsed_state)
+                # A `pr-watch` left `unsettled` is the ordinary wait for checks,
+                # unless its pull request merged before a `resume` persisted the
+                # terminal receipt: `resume` then re-records `unsettled` for
+                # good (#1568). Only the forge tells the two apart.
+                waiting = unsettled_watch_shape(parsed_state) if stuck is None else None
                 retire_merged = False
                 try:
                     # A completed state that is valid but for a later config
@@ -2375,10 +2396,15 @@ def run(
                             lease.release()
                             return _result(capabilities, "operator-held", mode=mode, engine_mode=settings.engine_mode, report=None, frozen=None, resume_action=_unproven_retirement_action(invalid, retry="retry"), detail="state fails the session-starting checks and no retirement is proven; recovery refused")
                 else:
-                    if stuck is not None and forge is not None:
+                    if (stuck is not None or waiting is not None) and forge is not None:
                         proposed = state_action_plan(store, settings, captured, forge=forge)
                         retire_merged = (proposed.get("action_core") or {}).get("action") == MERGED_SWEEP_ACTION
                     if not retire_merged:
+                        if waiting is not None and forge is not None and watched_pull_request_merged(settings, parsed_state, forge):
+                            # Merged, but git does not prove the sweep: hold, and
+                            # do not name the `resume` that cannot settle it.
+                            lease.release()
+                            return _result(capabilities, "operator-held", mode=mode, engine_mode=settings.engine_mode, report=None, frozen=None, resume_action="fetch the protected branch, then rerun recover with the forge enabled (--enable-github-forge)", detail="sweep pull request merged while its watch was unsettled and its merged sweep is not proven; recovery refused")
                         lease.release()
                         if stuck is not None:
                             # `resume` holds on this state (its last watch is
@@ -2393,6 +2419,10 @@ def run(
                         # by `resume`, which refuses one written under an earlier
                         # configuration (#1272).
                         next_entry = "start a new session (no entry, or new); it retires the completed state" if completed_phase(state_raw) else "resume"
+                        if waiting is not None and forge is None:
+                            # Without the forge an open pull request and a merged
+                            # one look the same; name the route for the merged one.
+                            next_entry = "resume; if the sweep pull request has already merged, rerun recover with the forge enabled (--enable-github-forge)"
                         return _result(capabilities, "operator-held", mode=mode, engine_mode=settings.engine_mode, report=None, frozen=None, resume_action=next_entry, detail="captured state is valid; recovery refused")
                 captured = capture_state_present(store, settings, require_terminated=False, publish=True)
                 plan = state_action_plan(store, settings, captured, forge=forge)

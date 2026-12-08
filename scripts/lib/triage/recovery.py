@@ -792,6 +792,34 @@ def merged_sweep_shape(parsed: Any) -> dict[str, Any] | None:
     (#1505 review F1). Returns the pull request's URL, branch and engine
     head from the verified `pull-request` read-back.
     """
+    return _sweep_finalize_shape(parsed, lambda tail: tail[-1].get("status") not in {"verified", "unsettled"})
+
+
+def unsettled_watch_shape(parsed: Any) -> dict[str, Any] | None:
+    """The pull request a `forge-finalize` state waiting on its watch names, or None (#1568).
+
+    The same shape as `merged_sweep_shape`, except that the one read-only
+    operation after the writes is a `pr-watch` left `unsettled`: the ordinary
+    wait for checks, which `resume` retries. That retry settles only while the
+    pull request is open. `pr_watch.py` lists a merged pull request's state as a
+    merge blocker, so once the operator merges before a `resume` persisted the
+    terminal receipt, every retry records `unsettled` again. Reading the state
+    alone cannot tell the two apart, so this only admits the state to the forge
+    read that can: `_merged_sweep_evidence` retires it only on the same merged
+    read-back and git proof as a stuck sweep. An `unsettled` `merge-read-back` is
+    not admitted: it binds a persisted `reviewed_head`, and `resume` settles it
+    once the merge lands.
+    """
+    return _sweep_finalize_shape(parsed, lambda tail: len(tail) == 1 and tail[0].get("status") == "unsettled")
+
+
+def _sweep_finalize_shape(
+    parsed: Any, tail_admitted: Callable[[list[dict[str, Any]]], bool]
+) -> dict[str, Any] | None:
+    """What `merged_sweep_shape` and `unsettled_watch_shape` share: every write
+    verified and settled, then read-only operations whose statuses
+    `tail_admitted` accepts. Returns the pull request's URL, branch and engine
+    head from the verified `pull-request` read-back."""
     if not isinstance(parsed, dict) or parsed.get("phase") != "forge-finalize":
         return None
     for name in ("operations", "notification_operations"):
@@ -812,7 +840,7 @@ def merged_sweep_shape(parsed: Any) -> dict[str, Any] | None:
         not tail
         or len(tail) > len(_READ_ONLY_FORGE_TAIL)
         or [entry.get("kind") for entry in tail] != ["pr-watch", "merge-read-back"][: len(tail)]
-        or tail[-1].get("status") in {"verified", "unsettled"}
+        or not tail_admitted(tail)
     ):
         return None
     read_back = prefix[-1].get("read_back")
@@ -829,9 +857,13 @@ def _merged_sweep_evidence(settings: Settings, parsed: dict[str, Any], forge: An
 
     The forge must read the state's own pull request back as merged into the
     protected branch, at any head. A merge at the engine's own head qualifies
-    too: the shape admits only last statuses `resume` cannot clear (`failed`,
-    `ambiguous`, `attempting`), so `resume` would hold on it as it does on a moved
-    head (#1505 review round 4, F1). The engine's head is not required
+    too: the stuck shape admits only last statuses `resume` cannot clear
+    (`failed`, `ambiguous`, `attempting`), so `resume` would hold on it as it
+    does on a moved head (#1505 review round 4, F1). The `unsettled_watch_shape`
+    is admitted on the same terms: an `unsettled` watch on a pull request the
+    forge reads back as merged is one `resume` re-records `unsettled` for good
+    (#1568), and one still open fails the `merged` check below and keeps its
+    `resume`. The engine's head is not required
     to be an ancestor of the merged head, because a squash merge leaves the
     branch commits out of the protected branch's history and git here may not
     have them. What makes a new session safe is the same git proof the finished
@@ -847,9 +879,50 @@ def _merged_sweep_evidence(settings: Settings, parsed: dict[str, Any], forge: An
     inbox, which the git half proves; the forge half shows the run's own pull
     request is no longer open.
     """
-    shape = merged_sweep_shape(parsed)
+    shape = merged_sweep_shape(parsed) or unsettled_watch_shape(parsed)
     if shape is None or forge is None:
         return None
+    read_back = _merged_read_back(settings, parsed, shape, forge)
+    if read_back is None:
+        return None
+    sweep = _find_sweep_commit(settings, parsed)
+    landed = _sweep_landed(settings, parsed, sweep)
+    if not landed:
+        return None
+    identity = parsed["run_identity"]
+    return {
+        "session": identity["session"],
+        "verified_tracker_identifiers": parsed.get("verified_tracker_identifiers"),
+        "pull_request": shape["pull_request"],
+        "branch": shape["branch"],
+        "engine_head": shape["engine_head"],
+        "merged_head": read_back["headRefOid"],
+        "merged_at": read_back["mergedAt"],
+        "merge_commit": sweep,
+        "merge_commit_source": "found-in-git",
+        "merge_commit_reachable_from": landed,
+        "swept_candidates": sorted(_swept_blocks(parsed) or {}),
+    }
+
+
+def watched_pull_request_merged(settings: Settings, parsed: Any, forge: Any) -> bool:
+    """Whether a state in the `unsettled_watch_shape` names a pull request the
+    forge reads back as merged into the protected branch (#1568).
+
+    Only the forge half: `recover` uses it to word its refusal when
+    `_merged_sweep_evidence` found no git proof, so a merged pull request is not
+    sent back to the `resume` that cannot settle it. It authorizes nothing.
+    """
+    shape = unsettled_watch_shape(parsed)
+    if shape is None or forge is None:
+        return False
+    return _merged_read_back(settings, parsed, shape, forge) is not None
+
+
+def _merged_read_back(settings: Settings, parsed: dict[str, Any], shape: dict[str, Any], forge: Any) -> dict[str, Any] | None:
+    """The forge's read-back of the shape's pull request when it shows that pull
+    request merged into the protected branch, with a `mergedAt` and a head, or None.
+    """
     # Imported here: the engine imports this module.
     from .engine import _forge_destination
 
@@ -878,23 +951,7 @@ def _merged_sweep_evidence(settings: Settings, parsed: dict[str, Any], forge: An
         or not OID_RE.fullmatch(read_back["headRefOid"])
     ):
         return None
-    sweep = _find_sweep_commit(settings, parsed)
-    landed = _sweep_landed(settings, parsed, sweep)
-    if not landed:
-        return None
-    return {
-        "session": identity["session"],
-        "verified_tracker_identifiers": parsed.get("verified_tracker_identifiers"),
-        "pull_request": shape["pull_request"],
-        "branch": shape["branch"],
-        "engine_head": shape["engine_head"],
-        "merged_head": read_back["headRefOid"],
-        "merged_at": read_back["mergedAt"],
-        "merge_commit": sweep,
-        "merge_commit_source": "found-in-git",
-        "merge_commit_reachable_from": landed,
-        "swept_candidates": sorted(_swept_blocks(parsed) or {}),
-    }
+    return read_back
 
 
 def state_action_plan(
@@ -903,7 +960,8 @@ def state_action_plan(
     """Choose the recovery action for a captured state.
 
     `forge` is given only by a `recover` the operator ran with the forge
-    enabled; with it a valid state stuck in the `merged_sweep_shape` is offered
+    enabled; with it a valid state stuck in the `merged_sweep_shape`, or waiting
+    in the `unsettled_watch_shape` (#1568), is offered
     `retire-merged-sweep-state` when `_merged_sweep_evidence` proves its sweep
     merged. Without it, or without that proof, a valid state is preserved.
     """
