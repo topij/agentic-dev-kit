@@ -106,21 +106,117 @@ def _editor_list_form(body: str) -> str:
     )
 
 
-def tracker_payload_matches(observed: Any, approved: dict[str, Any]) -> bool:
-    """Whether a tracker read-back carries the approved payload.
+_BACKTICKS = re.compile(r"`+")
+_BACKSLASH_PAIR = re.compile(r"\\(.)", re.DOTALL)
+# A line that opens a block of its own, so a code span cannot run into it from
+# the line above: a list item, an ATX heading, a quote or an ordered item.
+_BLOCK_START = re.compile(r" {0,3}(?:[-*+][ \t]|#{1,6}(?:[ \t]|$)|>|\d{1,9}[.)](?:[ \t]|$))")
 
-    Linear stores Markdown through its editor, which rewrites lists whatever
-    was sent: it returns every bullet as `*` (CUS-1670, 2026-10-05) and puts an
-    empty line between a text line and a list item that follows it
-    (CUS-1862, 2026-10-29, #1291). So both sides are compared in that form
-    (`_editor_list_form`). Every other byte of the title, body, project and
-    labels must still be equal, and the read-back keeps the bytes the tracker
+
+def _unescape_brackets(text: str) -> str:
+    r"""Spell `\[` as `[` and `\]` as `]`, reading backslash pairs left to right.
+
+    A pair is read as a whole, so `\\[` (an escaped backslash, then a bracket)
+    keeps its bytes, and no other escape changes.
+    """
+    return _BACKSLASH_PAIR.sub(lambda pair: pair.group(1) if pair.group(1) in "[]" else pair.group(0), text)
+
+
+def _unescape_outside_code_spans(segment: str) -> str:
+    """Unescape brackets in a run of lines, except inside an inline code span.
+
+    A span opens at a run of backticks (one escaped by an odd number of
+    backslashes loses that backtick) and closes at the next run of exactly
+    the same length. Should an opening run have no closing run, the rest of
+    the segment keeps its bytes: where the comparison cannot tell whether text
+    is code, it keeps that text exact.
+    """
+    out = []
+    position = 0
+    search = 0
+    while True:
+        opener = _BACKTICKS.search(segment, search)
+        if opener is None:
+            out.append(_unescape_brackets(segment[position:]))
+            return "".join(out)
+        start, end = opener.span()
+        backslashes = start - len(segment[:start].rstrip("\\"))
+        if backslashes % 2:
+            start += 1
+            if start == end:
+                search = end
+                continue
+        closer = next((run for run in _BACKTICKS.finditer(segment, end) if len(run.group(0)) == end - start), None)
+        out.append(_unescape_brackets(segment[position:start]))
+        if closer is None:
+            out.append(segment[start:])
+            return "".join(out)
+        out.append(segment[start:closer.end()])
+        position = search = closer.end()
+
+
+def _editor_bracket_form(body: str) -> str:
+    r"""Compare a body's square brackets as Linear's editor stores them.
+
+    Linear returns a literal `[` or `]` as `\[` or `\]` (CUS-2063, 2026-12-08,
+    #1563), so outside fenced code and inline code spans each escaped bracket
+    is spelled bare. Fenced code and code spans keep every byte. A fence counts
+    as `_editor_list_form` counts it. A span is looked for only within one
+    run of lines that no blank line, fence line or line opening a block of its
+    own (`_BLOCK_START`) interrupts.
+    """
+    out: list[str] = []
+    segment: list[str] = []
+
+    def flush() -> None:
+        if segment:
+            out.extend(_unescape_outside_code_spans("\n".join(segment)).split("\n"))
+            segment.clear()
+
+    fence = ""
+    for line in body.split("\n"):
+        opened = _CODE_FENCE.match(line)
+        if fence:
+            if (opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence)
+                    and not line[opened.end():].strip()):
+                fence = ""
+            out.append(line)
+        elif opened:
+            flush()
+            fence = opened.group(1)
+            out.append(line)
+        elif not line.strip():
+            flush()
+            out.append(line)
+        else:
+            if _BLOCK_START.match(line):
+                flush()
+            segment.append(line)
+    flush()
+    return "\n".join(out)
+
+
+def _editor_form(body: str) -> str:
+    return _editor_bracket_form(_editor_list_form(body))
+
+
+def tracker_payload_matches(observed: Any, approved: dict[str, Any]) -> bool:
+    r"""Whether a tracker read-back carries the approved payload.
+
+    Linear stores Markdown through its editor, which rewrites some of it
+    whatever was sent. It returns every bullet as `*` (CUS-1670, 2026-10-05)
+    and puts an empty line between a text line and a list item that follows it
+    (CUS-1862, 2026-10-29, #1291): `_editor_list_form`. It returns a literal
+    square bracket outside code as `\[` or `\]` (CUS-2063, 2026-12-08, #1563):
+    `_editor_bracket_form`. So both sides are compared in that form
+    (`_editor_form`). Every other byte of the title, body, project and labels
+    must still be equal, and the read-back keeps the bytes the tracker
     returned.
     """
     if not isinstance(observed, dict) or not isinstance(observed.get("body"), str) or not isinstance(approved.get("body"), str):
         return False
-    return (digest({**observed, "body": _editor_list_form(observed["body"])})
-            == digest({**approved, "body": _editor_list_form(approved["body"])}))
+    return (digest({**observed, "body": _editor_form(observed["body"])})
+            == digest({**approved, "body": _editor_form(approved["body"])}))
 
 
 def tracker_destination(tracker: dict[str, Any]) -> dict[str, Any]:

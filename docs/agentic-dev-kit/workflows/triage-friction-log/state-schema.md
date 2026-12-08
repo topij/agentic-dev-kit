@@ -187,15 +187,23 @@ phase are forbidden earlier.
   canonical `{title, body, project, labels}` as the tracker returned it, plus its
   independently recomputed digest. Verification requires the marker, destination, and
   identifier to match the operation, and the observed payload to equal the approved one
-  except in two list-layout changes Linear's editor makes, both judged outside fenced
-  code blocks. It returns every bullet as `*`, so `-`, `*` and `+` compare equal as an
+  except in the list-layout changes and the bracket escape Linear's editor makes, each
+  judged outside fenced code blocks. It returns every bullet as `*`, so `-`, `*` and `+` compare equal as an
   unordered-list marker. It puts an empty line between a paragraph line and a list item
   that follows it, so one empty line after any line with non-space content that is
   not a list item or fenced code (a heading, quote or ordered item counts) and
   before a list item compares equal to none; two empty lines, an
   empty line anywhere else, a whitespace-only line, and a fence delimiter line on
   either side stay exact. A fence counts only when opened within three spaces of the
-  margin, so a marker in indented or list-nested code is relaxed as well. That is what an *exact* tracker
+  margin, so a marker in indented or list-nested code is relaxed as well. It returns a
+  literal square bracket as `\[` or `\]` (#1563), so outside fenced code and outside an
+  inline code span `\[` compares equal to `[` and `\]` to `]`, on either side. Inside
+  either kind of code every byte stays exact. Backslash pairs are read left to right, so
+  an escaped backslash before a bracket (`\\[`) keeps its bytes, and no other escape
+  is relaxed. A code span is a run of backticks closed by the next run of the same
+  length within one block: a backtick escaped by a backslash opens none. An opening run
+  with no closing run leaves the rest of its block exact. Fences count as for markers, so
+  a bracket in indented or list-nested code is relaxed as well. That is what an *exact* tracker
   match means throughout this workflow; any other difference leaves the attempt
   ambiguous. The complete decision plan plus its exact attempted
   operation prefix accounts for every approved tracker payload without cross-payload or duplicate

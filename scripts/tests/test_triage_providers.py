@@ -1347,3 +1347,74 @@ def test_sweep_cleanup_guard_asks_the_predicate_the_engine_shares(tmp_path: Path
     assert asked == [(worktree.resolve(), repo.resolve())]
     assert {entry["result"] for entry in observed.read_back.values()} == {"kept"}
     assert worktree.exists()
+
+
+# The shape of CUS-2063 on 2026-12-08 (#1563): Linear returned a literal square
+# bracket outside code as `\[` / `\]`, and the bullets as `*`.
+BRACKETED = "Notes:\n\n- one\n\nOrder [older, newer] gives 2026-09-01; see `a[0]`.\n"
+BRACKETED_LINEAR = "Notes:\n\n* one\n\nOrder \\[older, newer\\] gives 2026-09-01; see `a[0]`.\n"
+
+
+def test_linear_escaped_brackets_outside_code_do_not_block_verification():
+    transport = LinearTransport()
+    def store_as(query, variables):
+        result = transport(query, variables)
+        if "TriageCreate(" in query:
+            transport.issues[-1]["description"] = BRACKETED_LINEAR + MARKER
+        return result
+    payload = {**linear_payload(), "body": BRACKETED + MARKER}
+    tracker = LinearIssues(transport=store_as, sleep=lambda _: None)
+    observed = tracker.create(LINEAR_DESTINATION, payload)
+    assert observed.status == "verified" and observed.verified_route == "created-and-read-back"
+    assert observed.read_back["payload"]["body"] == BRACKETED_LINEAR + MARKER
+    assert observed.read_back["payload_digest"] == digest({**payload, "body": BRACKETED_LINEAR + MARKER})
+    assert tracker.create(LINEAR_DESTINATION, payload).verified_route == "pre-existing-exact-match"
+    assert sum("TriageCreate(" in q for q, _ in transport.calls) == 1
+
+
+@pytest.mark.parametrize("approved, observed, matches", [
+    # Outside code, either side may spell a bracket escaped.
+    ("[x, y]", "\\[x, y\\]", True),
+    ("\\[x, y\\]", "[x, y]", True),
+    ("a [x] `b` c [y]", "a \\[x\\] `b` c \\[y\\]", True),
+    ("> [q]\n# [h]\n1. [o]\n- [l]", "> \\[q\\]\n# \\[h\\]\n1. \\[o\\]\n* \\[l\\]", True),
+    ("```\n[x]\n```\n[y]", "```\n[x]\n```\n\\[y\\]", True),
+    # A span that never closes is literal backticks to Markdown, but here the
+    # text after it stays exact; one that closed in an earlier block does not
+    # reach into the next.
+    ("a ` [x]", "a ` \\[x\\]", False),
+    ("- a `b\n- [x] `c`", "- a `b\n- \\[x\\] `c`", True),
+    # Inside an inline code span, of any length, the bytes stay exact.
+    ("`[x]`", "`\\[x\\]`", False),
+    ("a `[x]` b", "a `\\[x\\]` b", False),
+    ("``a ` [x]``", "``a ` \\[x\\]``", False),
+    ("`a\n[x]`", "`a\n\\[x\\]`", False),
+    # An escaped backtick opens no span, so the bracket after it is outside one
+    # (and the lone backtick after that never closes). A backtick after an
+    # escaped backslash does open one.
+    ("\\` [x] `", "\\` \\[x\\] `", True),
+    ("\\`a` [x]", "\\`a` \\[x\\]", False),
+    ("\\\\`a` [x]", "\\\\`a` \\[x\\]", True),
+    # Inside a fence the bytes stay exact, whatever its length or character.
+    ("```\n[x]\n```", "```\n\\[x\\]\n```", False),
+    ("~~~~\n[x]\n```\n~~~~", "~~~~\n\\[x\\]\n```\n~~~~", False),
+    # Only a bracket's escape relaxes: other escapes, a doubled backslash and a
+    # removed bracket stay exact.
+    ("\\\\[x]", "\\\\\\[x\\]", True),
+    ("\\\\[x]", "\\[x]", False),
+    ("a \\* b", "a * b", False),
+    ("a \\_ b", "a _ b", False),
+    ("[x]", "x", False),
+    ("[x]", "\\[x\\] ", False),
+])
+def test_tracker_payload_matches_relaxes_only_an_escaped_bracket_outside_code(approved, observed, matches):
+    def payload(body):
+        return {"title": "t", "body": body, "project": "p", "labels": ["x"]}
+    assert tracker_payload_matches(payload(observed), payload(approved)) is matches
+    assert tracker_payload_matches(payload(approved), payload(observed)) is matches
+
+
+def test_tracker_payload_matches_keeps_an_escaped_bracket_in_the_title_exact():
+    def payload(title):
+        return {"title": title, "body": "b", "project": "p", "labels": ["x"]}
+    assert tracker_payload_matches(payload("\\[x\\]"), payload("[x]")) is False
