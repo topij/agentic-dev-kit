@@ -115,6 +115,8 @@ review:
     )
     engine = root / engines
     shutil.copy2(ENGINE_DIR / "panel_prompt.py", engine / "panel_prompt.py")
+    # panel_prompt.py imports pr_watch.py for the subscription route check (#1534).
+    shutil.copy2(ENGINE_DIR / "pr_watch.py", engine / "pr_watch.py")
     shutil.copy2(ENGINE_DIR / "sweep_scratch.py", engine / "sweep_scratch.py")
     shutil.copy2(ENGINE_DIR / "kit_doctor.py", engine / "kit_doctor.py")
     shutil.copytree(ENGINE_DIR / "lib", engine / "lib")
@@ -2995,6 +2997,9 @@ def test_the_shell_source_dependency_is_a_KNOWN_GAP_not_an_oversight():
     # the withdrawn scanner, and it costs five lines instead of thirty-five.
     assert set(graph) == {
         "scripts/sweep_scratch.py",
+        # panel_prompt.py runs pr_watch.py's subscription route check before it
+        # renders a route prompt (#1534), so the panel engine requires it.
+        "scripts/pr_watch.py",
         "scripts/lib/atomic_write.py",
         "scripts/lib/kitconfig.py",
         "scripts/kit_doctor.py",
@@ -8849,12 +8854,43 @@ def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
     ("/x/{bogus}", "'/x/{bogus}' uses a placeholder other than {uid} and {repo_slug}"),
     ("/x/{uid!r}", "uses a placeholder other than"),
     ("/x/{uid", "uses a placeholder other than"),
+    # A format spec on an allowed name is refused too (#1562's last lens pass).
+    ("/x/{uid:d}", "'/x/{uid:d}' uses a placeholder other than {uid} and {repo_slug}"),
 ])
 def test_a_control_root_the_launch_cannot_expand_is_named(control_root, reason):
+    # The root is listed in scratch.roots, so the scratch-roots check, which runs
+    # first, passes and the message asserted is the placeholder one.
     problem = kit_doctor.inspect_lens_boundary(
         {"review": {"fallback_panel": {"lenses": _ROSTER, **_host(control_root=control_root)}},
          "scratch": {"roots": [control_root]}}, platform="darwin")
     assert problem is not None and reason in problem, problem
+
+
+def test_a_control_root_using_repo_slug_is_accepted():
+    control_root = "/private/tmp/dkr-{uid}/{repo_slug}"
+    assert kit_doctor.inspect_lens_boundary(
+        {"review": {"fallback_panel": {"lenses": _ROSTER, **_host(control_root=control_root)}},
+         "scratch": {"roots": [control_root]}}, platform="darwin") is None
+
+
+def test_the_subscription_route_softens_a_missing_boundary_without_hiding_it():
+    """#1534 step 2: with operator logins configured, those logins' own pull
+    requests keep a panel on the subscription route, so the doctor says so, and
+    still names the missing boundary every other pull request needs."""
+    panel = {"lenses": _ROSTER, "subscription_route": {"operator_logins": ["operator"]}}
+    problem = kit_doctor.inspect_lens_boundary({"review": {"fallback_panel": panel}}, platform="linux")
+    assert problem is not None
+    assert "neither worker_launcher.claude nor host_sandbox is configured" in problem
+    assert "except for pull requests authored by operator" in problem
+    assert "operator subscription route" in problem
+
+
+@pytest.mark.parametrize("logins", [[], None, [""], "operator", [1]])
+def test_an_empty_or_malformed_login_list_keeps_the_plain_warning(logins):
+    panel = {"lenses": _ROSTER, "subscription_route": {"operator_logins": logins}}
+    problem = kit_doctor.inspect_lens_boundary({"review": {"fallback_panel": panel}}, platform="linux")
+    assert problem is not None and "fallback panel is unavailable until a boundary is set" in problem
+    assert "subscription route" not in problem
 
 
 def test_the_host_sandbox_off_macos_is_named():
@@ -9886,3 +9922,20 @@ def test_a_git_that_times_out_reads_as_exit_one(tmp_path, monkeypatch):
     done = kit_doctor._git_run(tmp_path, "ls-remote", "origin", "HEAD", timeout=120)
     assert (done.returncode, done.stdout, done.stderr) == (1, "", "git ls-remote origin HEAD timed out after 120s")
     assert seen["timeout"] == 120 and seen["stdin_text"] == "" and seen["env"] is kit_doctor._git_env()
+
+
+def test_the_subscription_route_does_not_hold_definitions_for_a_boundary(tmp_path, capsys):
+    """#1534 step 2: route lenses run the generated definitions in the operator's
+    session, so the remedy no longer says to wait for a boundary first."""
+    root = _fake_repo(tmp_path / "repo")
+    config_path = root / "config/dev-model.yaml"
+    config_path.write_text(config_path.read_text() +
+        "review:\n  fallback_panel:\n    lenses:\n      - name: adversarial\n"
+        "    subscription_route:\n      operator_logins: [operator]\n")
+    manifest = _manifest({"scripts/check_doc_budget.py": kit_doctor.sha256_of(root / "scripts/check_doc_budget.py")})
+    _write(root / "kit-manifest.json", json.dumps(manifest))
+    assert kit_doctor.main(["--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "except for pull requests authored by operator" in out
+    assert "configure a credential-free boundary first" not in out
+    assert "before generating it" not in out

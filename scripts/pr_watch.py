@@ -4183,6 +4183,13 @@ def disposition_body(receipt: dict, disposition: str) -> str:
             f"- reviewed head: `{_flat(head, 60)}`",
             f"- review source: `{_flat(receipt.get('source'))}`",
             f"- lenses: {lenses or '(none named)'}",
+            *(
+                [f"- boundary: {_flat(receipt['boundary'])}"]
+                if receipt.get("boundary")
+                else [f"- boundary: {_flat(_carried_boundary(receipt))}, carried from the composed coverage"]
+                if _carried_boundary(receipt)
+                else []
+            ),
             "",
             disposition.strip(),
             "",
@@ -4709,6 +4716,7 @@ def record_review(
     compose_parent: str | None = None,
     disposition: str | None = None,
     repair_pending: bool = False,
+    route: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """Persist independent-review evidence bound to the PR's current head SHA.
@@ -4784,6 +4792,13 @@ def record_review(
     its original ``compose_parent`` is refused, because the held receipt is now the
     standing one.
 
+    ``route`` is ``"subscription"`` when the lenses ran as subagents in the
+    operator's session with no credential-free boundary (#1534). It is refused
+    unless :func:`check_subscription_route` finds the pull request qualifies, and
+    it records ``boundary`` on the receipt, which a composed delta carries forward
+    and :func:`build_report` re-checks on every poll. Without it the receipt
+    claims nothing about a boundary, and the engine cannot tell whether one held.
+
     **A post this call sees fail writes no receipt.** The sequence is: every
     refusal above, then the receipt dict, then the comment, then the save — so a
     `gh` failure this process observes leaves the state file exactly as it was,
@@ -4812,6 +4827,8 @@ def record_review(
     if not expected_head:
         raise ValueError("expected reviewed head must not be empty")
     named_lenses = [part.strip() for part in (lenses or "").split(",") if part.strip()]
+    if route is not None and route != SUBSCRIPTION_ROUTE:
+        raise ValueError(f"unknown review route {route!r}: the only route is {SUBSCRIPTION_ROUTE}")
     if source == SINGLE_LENS_SOURCE and (
         len(named_lenses) != 1 or len(_countable_lenses(named_lenses)) != 1
     ):
@@ -4916,6 +4933,17 @@ def record_review(
         # now would not stand for the bot's review of this design — and that was
         # printing everywhere except where a receipt is actually taken.
         receipt["bots_behind_head"] = {e["bot"]: e["sha"] for e in behind}
+    if route == SUBSCRIPTION_ROUTE:
+        # After every other refusal that reads only the caller's inputs and the
+        # snapshot, before anything is posted or saved.
+        problem = check_subscription_route(pr)
+        if problem:
+            raise ValueError(
+                f"--route {SUBSCRIPTION_ROUTE} is refused for this pull request: {problem}. "
+                "Review it inside a credential-free boundary (fallback-review-panel.md, "
+                "*Credential-free reviewer execution*) and record without --route"
+            )
+        receipt["boundary"] = SUBSCRIPTION_BOUNDARY
     if repair_pending:
         # Not a caveat copied into composed coverage: it is resolved by the head
         # moving, which retires this receipt as the current one.
@@ -5022,6 +5050,12 @@ def _receipt_caveats(receipt: dict) -> dict:
         ):
             raise ValueError("bots_behind_head is malformed")
         caveats["bots_behind_head"] = dict(behind)
+    if "boundary" in receipt:
+        # The one value the engine writes. Anything else is not a route it knows,
+        # and a receipt naming one is malformed rather than read as a boundary.
+        if receipt["boundary"] != SUBSCRIPTION_BOUNDARY:
+            raise ValueError("boundary is malformed")
+        caveats["boundary"] = receipt["boundary"]
     return caveats
 
 
@@ -5262,6 +5296,227 @@ def _lens_floor(review_class: object) -> int:
     ):
         return 1
     return 2
+
+
+# ------------------------------------- the operator subscription route (#1534)
+#
+# *Credential-free reviewer execution* in fallback-review-panel.md counts a lens
+# only inside a boundary (the host sandbox or a worker launcher). #1534's step 2
+# adds one exception, which an operator opts into: a pull request the operator
+# authored may be reviewed by fresh-context lenses running as subagents in the
+# operator's own session, on the operator's subscription, with no boundary. The
+# receipt says so (`boundary`), and the merge gate re-checks on every poll that
+# the pull request still qualifies.
+#
+# What qualifies is decided here, from inputs the candidate cannot write:
+#
+# - the logins come from `review.fallback_panel.subscription_route.operator_logins`
+#   as committed at the PR's BASE (the candidate's own config is never read, so a
+#   PR that adds itself to the list does not qualify), overridden per leaf by the
+#   cockpit's untracked local overlay, which `kitconfig.load_config` refuses when
+#   Git tracks it (#1538);
+# - the author, author association and head repository come from the forge.
+#
+# Every input that shares the shape this exemption keys on, and whether it
+# qualifies (safety-critical-changes.md rule 3):
+#
+# - an author login on the list, same-repository head, association OWNER, MEMBER
+#   or COLLABORATOR: qualifies;
+# - the same, with the head in a fork (`head.repo` differs, or is null because the
+#   fork was deleted): refused;
+# - a same-repository head opened by a login not on the list, a collaborator
+#   included: refused;
+# - an app or bot author (`user.type` other than `User`), even one whose login an
+#   operator listed: refused;
+# - an author on the list whose association is CONTRIBUTOR, NONE or anything
+#   else, say after leaving the organization: refused;
+# - a missing or unreadable field, or a config that cannot be read at the base:
+#   refused;
+# - a PR the operator opened that carries another person's commits: QUALIFIES.
+#   The forge's author is whoever opened the PR, not who wrote each commit. This
+#   is a documented limit of the route, not something this predicate detects.
+#
+# What the engine cannot see is what actually ran. A review done in-session and
+# recorded WITHOUT `--route subscription` reads as a review inside a boundary;
+# the honesty of that claim is the recorder's, as it is for every receipt.
+SUBSCRIPTION_ROUTE = "subscription"
+SUBSCRIPTION_BOUNDARY = "none (operator-authored, subscription)"
+SUBSCRIPTION_LOGINS_KEY = "review.fallback_panel.subscription_route.operator_logins"
+_OPERATOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+
+def _logins_value(value: object, where: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(
+        isinstance(login, str) and login.strip() for login in value
+    ):
+        raise ValueError(f"{SUBSCRIPTION_LOGINS_KEY} is malformed {where}")
+    return [login.strip() for login in value]
+
+
+def subscription_route_logins(base: object) -> list[str]:
+    """The operator logins the subscription route admits, for a PR at ``base``.
+
+    The tracked value is read as committed at ``base``; the cockpit's local
+    overlay, when it sets the key, replaces it. Raises ``ValueError`` when either
+    cannot be read. An empty list means the route is off.
+    """
+    if not (isinstance(base, str) and _COMMIT_SHA_RE.fullmatch(base)):
+        raise ValueError("the PR's base commit is unknown")
+    from kitconfig import get, load_config, loads  # noqa: PLC0415
+
+    config_path = _config_rel_path()
+    shown = subprocess.run(  # noqa: S603
+        ["git", "show", f"{base}:{config_path}"],  # noqa: S607
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if shown.returncode != 0:
+        detail = shown.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"could not read {config_path} at {base}: {detail}")
+    tracked = _logins_value(
+        get(loads(shown.stdout.decode("utf-8")), SUBSCRIPTION_LOGINS_KEY, None),
+        f"at {base}",
+    )
+    overlay_path = (REPO_ROOT / config_path).with_suffix(".local.yaml")
+    if not overlay_path.is_file():
+        return tracked
+    # Validates the overlay the way every other reader does, refusing one Git
+    # tracks; its merged value is not used, because it merges onto this
+    # checkout's tracked config, which may be the candidate's.
+    load_config(REPO_ROOT / config_path)
+    overlay = get(loads(overlay_path.read_text(encoding="utf-8")), SUBSCRIPTION_LOGINS_KEY, _UNSET)
+    if overlay is _UNSET:
+        return tracked
+    return _logins_value(overlay, f"in {overlay_path.name}")
+
+
+def fetch_route_facts(pr: int) -> dict:
+    """The forge facts the subscription route keys on, over REST through ``gh``."""
+    raw = _gh_json(["api", f"repos/{{owner}}/{{repo}}/pulls/{pr}"]) or {}
+    user = raw.get("user") if isinstance(raw.get("user"), dict) else {}
+    head = raw.get("head") if isinstance(raw.get("head"), dict) else {}
+    base = raw.get("base") if isinstance(raw.get("base"), dict) else {}
+    head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
+    return {
+        "author": user.get("login"),
+        "author_type": user.get("type"),
+        "association": raw.get("author_association"),
+        "head_repo": head_repo.get("full_name"),
+        "base_repo": base_repo.get("full_name"),
+        "base_sha": base.get("sha"),
+        "head_sha": head.get("sha"),
+    }
+
+
+def subscription_route_problem(facts: object, logins: list[str]) -> str | None:
+    """Why a PR does not qualify for the subscription route, or ``None``.
+
+    See the enumeration above this section for every case and its answer.
+    """
+    if not logins:
+        return (
+            f"the route is off: {SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base "
+            "and in the local overlay, or the overlay sets it empty"
+        )
+    if not isinstance(facts, dict):
+        return "the PR's author and head repository could not be read"
+    author = facts.get("author")
+    head_repo = facts.get("head_repo")
+    base_repo = facts.get("base_repo")
+    if not isinstance(author, str) or not author:
+        return "the PR's author could not be read"
+    if facts.get("author_type") != "User":
+        return f"the PR's author {_flat(author, 60)} is not a user account"
+    if author.casefold() not in {login.casefold() for login in logins}:
+        return f"the PR's author {_flat(author, 60)} is not a configured operator login"
+    association = facts.get("association")
+    if association not in _OPERATOR_ASSOCIATIONS:
+        return (
+            f"the PR author's association is {_flat(association, 40)}, not OWNER, "
+            "MEMBER or COLLABORATOR"
+        )
+    if not isinstance(head_repo, str) or not head_repo:
+        return "the PR's head repository could not be read (a deleted fork reads so)"
+    if not isinstance(base_repo, str) or head_repo.casefold() != base_repo.casefold():
+        return f"the PR's head is in {_flat(head_repo, 80)}, not this repository"
+    return None
+
+
+def check_subscription_route(pr: int, base: object = None, head: object = None) -> str | None:
+    """Fetch and judge the subscription route for ``pr``; every failure refuses.
+
+    With ``base`` (the poll's ``baseRefOid``) the logins are read first, so a
+    route that is off costs no forge read, and the forge read must report that
+    same base: a pull request retargeted between the two reads would otherwise be
+    judged by the old base's list (#1566, CodeRabbit). Without it the base comes
+    from the same forge read as the other facts.
+
+    With ``head`` (the commit a prompt is about to render) the forge must report
+    it as the pull request's head. That binds the route to the content the lens
+    reads, not to a pull request number: a qualifying number cannot carry another
+    commit, from this repository or another one named by ``--root``, onto the
+    route (#1566, CodeRabbit and round-2 adversarial F2). ``--record-review``
+    passes none, because it already refuses a head that is not the pull
+    request's current one.
+    """
+    try:
+        if base is not None:
+            logins = subscription_route_logins(base)
+            if not logins:
+                return subscription_route_problem(None, logins)
+        facts = fetch_route_facts(pr)
+        if base is None:
+            logins = subscription_route_logins(facts.get("base_sha"))
+        elif str(facts.get("base_sha") or "").lower() != str(base).lower():
+            return (
+                f"the pull request's base on the forge ({_flat(facts.get('base_sha'), 60)}) "
+                f"is not the base its operator logins were read at ({_flat(base, 60)})"
+            )
+        if head is not None and str(facts.get("head_sha") or "").lower() != str(head).lower():
+            return (
+                f"the pull request's head on the forge ({_flat(facts.get('head_sha'), 60)}) "
+                f"is not the commit under review ({_flat(head, 60)})"
+            )
+        return subscription_route_problem(facts, logins)
+    except Exception as exc:  # noqa: BLE001 — an unreadable input never qualifies
+        return f"the route's inputs could not be read: {_flat(exc, 200)}"
+
+
+def _uses_subscription_route(receipt: object) -> bool:
+    """Whether ``receipt`` or any pass its coverage composes records the route."""
+    if not isinstance(receipt, dict):
+        return False
+    if "boundary" in receipt:
+        return True
+    coverage = receipt.get("coverage")
+    if not isinstance(coverage, dict):
+        return False
+    entries = [coverage.get("full_parent")] + list(
+        coverage.get("deltas") if isinstance(coverage.get("deltas"), list) else []
+    )
+    return any(isinstance(entry, dict) and "boundary" in entry for entry in entries)
+
+
+def _carried_boundary(receipt: object) -> str:
+    """The first non-empty string ``boundary`` a receipt's composed coverage recorded.
+
+    The disposition prints the recorded value, never the engine's constant, so a
+    malformed string value (which the poll already refuses) is shown as written.
+    A non-string or empty value prints no line; the poll refuses it too.
+    """
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("coverage"), dict):
+        return ""
+    coverage = receipt["coverage"]
+    deltas = coverage.get("deltas")
+    for entry in [coverage.get("full_parent")] + (deltas if isinstance(deltas, list) else []):
+        if isinstance(entry, dict) and isinstance(entry.get("boundary"), str) and entry["boundary"]:
+            return entry["boundary"]
+    return ""
 
 
 # The one-lens sources a standard PR's receipt may carry without a warning: its
@@ -5556,6 +5811,8 @@ def _render_receipt_caveats(entry: dict, label: str, indent: str) -> list[str]:
                 f"{indent}⚠ {label}: {_flat(bot)} last reviewed {_flat(sha, 12)}, "
                 "not that pass's head"
             )
+    if entry.get("boundary"):
+        lines.append(f"{indent}⚠ {label} ran with boundary {_flat(entry['boundary'])}")
     return lines
 
 
@@ -5594,6 +5851,7 @@ def build_report(
     # right for a caller that did no I/O of its own (tests, `--mark-seen`).
     backend: str | None = None,
     include_all_comments: bool = False,
+    route_problem: object = _UNSET,
 ) -> dict:
     """Assemble the JSON-serializable watch report for one PR snapshot.
 
@@ -5676,6 +5934,14 @@ def build_report(
       :func:`objecting_bot_coverage`, and note that no receipt satisfies that
       one), or a current-head receipt recorded with ``--repair-pending``, which
       holds whichever route made the evidence valid (#1288).
+      A current-head receipt whose own pass or any composed pass records the
+      subscription route (``boundary``, #1534) is evidence only while
+      ``route_problem`` is ``None``: the caller's :func:`check_subscription_route`
+      verdict for this poll. Left unset, the route counts as unchecked and the
+      receipt is not evidence. ``review_evidence.boundary`` names the route, and
+      ``review_evidence.route_problem`` why it no longer qualifies.
+    - ``subscription_route`` — ``{qualifies, problem}`` from ``route_problem``,
+      or ``None`` when the caller did not check (#1534).
     - ``converged`` — :func:`decide_converged`: all checks green, no fresh
       comments, and not ``settling``. The **watch-loop** predicate: "is there
       more to fix?" A converged PR is NOT necessarily safe to merge.
@@ -5839,6 +6105,20 @@ def build_report(
             review_receipt, head, lens_floor=_lens_floor(review_class)
         )
     receipt_valid = bool(head) and receipt_head == head and coverage_valid
+    # The subscription route (#1534) is re-judged on every poll rather than
+    # trusted from record time: the base's config or the author's association can
+    # change after the receipt was taken. An unchecked route is a refused one.
+    uses_route = receipt_valid and _uses_subscription_route(review_receipt)
+    route_refusal: str | None = None
+    if uses_route:
+        route_refusal = (
+            "the subscription route was not checked on this poll"
+            if route_problem is _UNSET
+            else (route_problem if isinstance(route_problem, str) or route_problem is None
+                  else "the subscription route check returned no verdict")
+        )
+        if route_refusal:
+            receipt_valid = False
     # The second route to the same requirement (#350, direction 1). See
     # `qualifying_bot_coverage` for why reading the bot's own review objects is
     # safe where a fourth self-reported receipt literal would not have been, and
@@ -5909,6 +6189,10 @@ def build_report(
             if isinstance(review_receipt, dict) and receipt_head == head
             else None
         ),
+        # Set when this receipt, or a pass it composes, ran on the subscription
+        # route with no credential-free boundary (#1534).
+        "boundary": SUBSCRIPTION_BOUNDARY if uses_route else None,
+        "route_problem": route_refusal,
     }
     if isinstance(review_receipt, dict) and "coverage" in review_receipt:
         review_evidence["coverage"] = (
@@ -5959,6 +6243,12 @@ def build_report(
         )
     if coverage_error:
         merge_blockers.append(f"composed review coverage is invalid: {coverage_error}")
+    elif route_refusal and not review_evidence["valid"]:
+        merge_blockers.append(
+            "the review receipt at current head ran on the subscription route, and "
+            f"this pull request does not qualify for it: {route_refusal}. Review it "
+            "inside a credential-free boundary and record that receipt"
+        )
     elif not review_evidence["valid"]:
         merge_blockers.append("independent review evidence is missing for current head")
     # Independent of which route made the evidence valid: bot coverage at this
@@ -6006,6 +6296,18 @@ def build_report(
         "merge_state": merge_state,
         "review_decision": review_decision,
         "review_evidence": review_evidence,
+        # Whether this pull request qualifies for the operator subscription route
+        # now (#1534): the cockpit reads it BEFORE dispatching route lenses, since
+        # `--record-review` checks only after they have run. Null when the caller
+        # did not check.
+        "subscription_route": (
+            None
+            if route_problem is _UNSET
+            else {
+                "qualifies": route_problem is None,
+                "problem": route_problem if isinstance(route_problem, str) else None,
+            }
+        ),
         # Which fallback pass this PR owes: see :func:`pr_review_class`. It gates
         # through one place only, the full-parent floor of a composed receipt.
         "review_class": review_class,
@@ -6564,6 +6866,11 @@ def render(report: dict) -> str:
                 f"    ⚠ review-bot state was unreadable ({_flat(evidence['bot_signal'])}) "
                 "when this receipt was taken"
             )
+        if evidence.get("boundary"):
+            lines.append(
+                f"    ⚠ ran with boundary {_flat(evidence['boundary'])}: no "
+                "credential-free boundary held (#1534)"
+            )
     # Where the review evidence ISN'T. Printed beside the evidence lines above
     # rather than among the merge blockers below, because these gate nothing and
     # a reader who cannot tell "this refuses your merge" from "this will be
@@ -6684,6 +6991,11 @@ def render_record_review(report: dict) -> str:
         lines.append(
             f"  ⚠ review-bot state was unreadable ({receipt['bot_signal']}) when this "
             "receipt was taken — the queued-reviewer guard did not run"
+        )
+    if receipt.get("boundary"):
+        lines.append(
+            f"  ⚠ boundary {_flat(receipt['boundary'])}: the lenses ran in the "
+            "operator's session with no credential-free boundary"
         )
     if receipt.get("repair_pending"):
         lines.append(
@@ -7105,6 +7417,19 @@ def main(argv: list[str] | None = None) -> int:
             "recording the pass again at that head without the flag (#1288)"
         ),
     )
+    parser.add_argument(
+        "--route",
+        choices=[SUBSCRIPTION_ROUTE],
+        help=(
+            "with --record-review: the lenses ran as subagents in the operator's "
+            "session, with no credential-free boundary. Refused unless the PR's "
+            "author is a login in review.fallback_panel.subscription_route."
+            "operator_logins as committed at the PR's base (or the local overlay), "
+            "with OWNER, MEMBER or COLLABORATOR association and a head in this "
+            "repository. The receipt records the boundary, and every poll re-checks "
+            "it (#1534)"
+        ),
+    )
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--mark-seen",
@@ -7168,6 +7493,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--disposition is only valid with --record-review")
     if args.repair_pending and args.record_review is None:
         parser.error("--repair-pending is only valid with --record-review")
+    if args.route is not None and args.record_review is None:
+        parser.error("--route is only valid with --record-review")
     if (
         args.disposition is not None
         and args.disposition != "-"
@@ -7252,6 +7579,7 @@ def main(argv: list[str] | None = None) -> int:
                 compose_parent=args.compose_parent,
                 disposition=disposition,
                 repair_pending=args.repair_pending,
+                route=args.route,
             )
         except (RuntimeError, KeyError, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)
@@ -7294,13 +7622,20 @@ def main(argv: list[str] | None = None) -> int:
     state = load_state(pr)
     seen = set(state.get("seen", []))
     settle_since, settle_total = read_settle_since(state, view.get("headRefOid"))
+    standing_receipt = None if _under_lane_descriptor() else state.get("review_receipt")
+    # Every poll judges the route, for the receipt that records it and for the
+    # cockpit deciding whether it may dispatch route lenses. Off costs a local
+    # `git show` of the base's config, plus a config load when the local overlay
+    # exists; on adds one forge read.
+    # An absent base reads as "" and refuses without a forge read.
+    route_problem: object = check_subscription_route(pr, view.get("baseRefOid") or "")
     report = build_report(
         view,
         inline,
         seen,
         prior_head=state.get("head"),
         prior_max_total=int(state.get("max_total") or 0),
-        review_receipt=None if _under_lane_descriptor() else state.get("review_receipt"),
+        review_receipt=standing_receipt,
         review_rounds=state.get("review_rounds"),
         check_details=check_details,
         prior_pending_since=read_pending_since(state, view.get("headRefOid")),
@@ -7308,6 +7643,7 @@ def main(argv: list[str] | None = None) -> int:
         prior_settle_total=settle_total,
         backend=backend_name,
         include_all_comments=args.all_comments,
+        route_problem=route_problem,
     )
 
     if args.no_persist:

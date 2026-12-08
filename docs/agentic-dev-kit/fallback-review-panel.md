@@ -170,7 +170,12 @@ composed delta's full parent to the class: two lenses, or a `fallback:lens` pass
 on a standard pull request. Everything else here binds whoever runs the review. A
 standalone receipt's lens count stays a self-reported claim (`#32`) that the poll
 prints and the merge gate does not read, so a one-lens receipt on a
-safety-critical pull request still satisfies the gate, flagged.
+safety-critical pull request still satisfies the gate, flagged. A receipt recorded
+with `--route subscription` (*Operator subscription route*) is evidence only while
+the pull request still qualifies for that route, and the poll re-checks this every
+time. The engine cannot tell what actually ran, though. A review run in the
+operator's session and recorded without the flag reads as a review inside a
+boundary.
 
 **What the class leaves alone.** No opening review is a delta pass. Operator-merge
 still follows `safety-critical-changes.md`. And a single-lens receipt stays
@@ -448,7 +453,9 @@ author re-reading their own diff. **Cite them by name, never by number.**
    changes what a lens is willing to call wrong.
 4. **Execute, don't only read.** Use the cockpit's established execution boundary from the
    first command, following *Credential-free reviewer execution*. Report any
-   command outside it and stop if the boundary is unavailable. The highest-value findings came from *running*
+   command outside it and stop if the boundary is unavailable. On the *Operator
+   subscription route* there is no boundary. Follow the rules your prompt states
+   for that route instead. The highest-value findings came from *running*
    the changed paths against hostile input, not from reading them. A guard was
    dead code for the exact bot it was written for, because that bot reports a
    zero timestamp — no amount of re-reading surfaced it; one live poll did.
@@ -867,7 +874,82 @@ the prompt generator, an agent definition or the kit configuration itself.
   without attempting a real send or publish. If a check fails, a connector can
   write externally or the command route falls back to the host, stop before
   candidate execution. Record the worker, staged inputs and any command outside
-  the boundary in the report. An uncontained run cannot supply a review receipt.
+  the boundary in the report. An uncontained run cannot supply a review receipt,
+  except as the *Operator subscription route* below allows.
+
+### Operator subscription route
+
+A pull request the operator authored may be reviewed without a boundary (`#1534`).
+Its lenses, and its verifier when one runs, run as fresh-context subagents in the
+operator's own session, on the operator's subscription. This replaces the boundary
+for that class of pull request only. Every other rule in this document still applies.
+The route is off unless
+`review.fallback_panel.subscription_route.operator_logins` names a login. The kit
+ships that list empty, so an adopter opts in by filling it. The kit repository turns
+the route on in its untracked `config/dev-model.local.yaml`, which the
+config loader refuses if Git tracks it.
+
+**Who qualifies** is decided by `pr_watch.py` from inputs the candidate cannot
+write. The PR's author must be a `User` account whose login is on the list, with
+author association `OWNER`, `MEMBER` or `COLLABORATOR`. Its head must be in the
+base repository, not a fork. The list is read as committed at the PR's base, with
+the local overlay taking precedence, so a PR that adds its own author to the list
+does not qualify through that change. An external contributor's PR, a fork's PR
+and a bot's PR keep the boundary requirement. Each of them runs through
+`host_sandbox` or `worker_launcher`, or its review stays pending. One limit is
+documented here, not detected. The forge records who opened a pull request, not
+who wrote its commits. A pull request the operator opens with someone else's
+commits therefore qualifies. So does one opened by the operator's own lanes or
+sessions, whose content an agent wrote, and a same-repository head that a
+collaborator pushes to after it was opened.
+
+The route is for Claude only. It relies on the generated Claude lens definitions,
+whose text allows the route when the launch prompt names it. A Codex cockpit has no
+equivalent and keeps the boundary requirement. That is the cockpit's rule: neither
+engine knows which runtime is calling it. Nor can a definition authenticate its
+prompt. It relaxes its stop on text naming the route. The check at prompt
+assembly is what the engine does to keep a non-qualifying pull request off the
+route. It binds to the commit the prompt renders: the forge must report `--head`
+as that pull request's head, so a qualifying number cannot carry another commit,
+from this repository or from another one named by `--root`, onto the route. A
+cockpit that writes a route prompt by hand skips the check. When it records the
+receipt with `--route subscription`, `--record-review` and every poll catch it,
+after the lens has run. When it records without the flag, nothing does: the
+receipt then claims a boundary that did not hold, which is the limit stated in
+*What the engine enforces*.
+
+**Running it.** The pull request must qualify before any lens reads its text.
+`panel_prompt.py --route subscription --pr <N>` applies the same check and refuses
+to render a prompt for a pull request that does not qualify, for a `--head` the
+forge does not report as that pull request's head, or for one given without
+`--pr`. `pr_watch.py <PR> --json --no-persist` reports the same verdict as
+`subscription_route`. `--record-review` checks again after the lenses have run.
+Assemble each prompt with `panel_prompt.py --route subscription --pr <N>`,
+and never with `--launch`, which `--route` refuses. Launch each lens as the agent
+named after it, from the operator's primary checkout. Give it the staged clone in
+an allocated round, exactly as *Running it* describes. The session then loads the
+trusted checkout's `.claude/` settings, hooks and MCP configuration, never the
+candidate's. Record the receipt with `pr_watch.py --record-review <source> ...
+--route subscription`. The engine refuses the flag for a PR that does not qualify,
+and records `boundary: none (operator-authored, subscription)` on the receipt and
+its disposition comment. A composed delta carries the parent's boundary forward,
+whether or not the delta itself used the route. On every poll the engine checks
+again that the PR qualifies. If the check fails, or the route's inputs cannot be
+read, the receipt is not review evidence.
+
+**What the operator accepts.** A reviewer reads text the author wrote, and that is
+why the boundary exists. When the operator is the author, a prompt injection can
+arrive only indirectly, through quoted issue text, bot suggestions or copied
+content. In exchange, the route costs no API key and has no per-review API cost.
+The risks that remain:
+
+- A lens inherits the session's reach: `gh` with write access, the home
+  directory, the keychain and the network. A manipulated lens could act as the
+  operator. The prompt tells it to use none of these, but nothing enforces that.
+- A lens launched from the candidate's checkout would load the candidate's
+  `.claude/` settings, hooks and MCP configuration. Launching from the primary
+  checkout is what prevents that, and the engine cannot check it.
+- Lens runs share the subscription's usage limits with working sessions.
 
 ## Running it
 
@@ -879,7 +961,9 @@ the prompt generator, an agent definition or the kit configuration itself.
    here miscalibrates step 3's plausibility check as well as every lens's diff.
 2. Establish *Credential-free reviewer execution*, then launch **one isolated reviewer per lens** the pull request's class owes
    (*How many lenses*; the `review_class` a poll reports), concurrently when there
-   are two, each with the contract above and its lens focus. Use a fresh reviewer context inside the selected execution boundary. If it has none, see
+   are two, each with the contract above and its lens focus. Use a fresh reviewer context inside the selected execution boundary. On a pull request that
+   qualifies for the *Operator subscription route*, use that route instead of a
+   boundary. If neither is available, see
    *Degraded mode*. State the **repo, branch and head sha under review**
    explicitly — see **Right revision** on why the runtime's own isolation may not
    point at them, and why the sha is the field that lets a lens recover on its

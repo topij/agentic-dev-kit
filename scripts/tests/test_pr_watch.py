@@ -953,6 +953,9 @@ def test_review_receipt_must_match_current_head() -> None:
         "bots": [],
         "source": "fallback:codex",
         "head": "abc123",
+        # #1534: the subscription route's boundary and refusal, null without it.
+        "boundary": None,
+        "route_problem": None,
     }
 
 
@@ -14445,3 +14448,463 @@ def test_the_workflow_says_when_a_valid_head_needs_the_push_first() -> None:
     )
     assert "acknowledge them after the repair is pushed, not before" in workflow
     assert "a composed delta receipt with `--compose-parent <this head>`" in workflow
+
+
+# --------------------------------------------------------------------------- #
+# The operator subscription route (#1534 step 2)
+# --------------------------------------------------------------------------- #
+
+_OPERATOR_FACTS = {
+    "author": "operator",
+    "author_type": "User",
+    "association": "OWNER",
+    "head_repo": "owner/repo",
+    "base_repo": "owner/repo",
+    "base_sha": "a" * 40,
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "logins", "refusal"),
+    [
+        ({}, ["operator"], None),
+        ({"author": "Operator"}, ["operator"], None),
+        ({"association": "MEMBER"}, ["operator"], None),
+        ({"association": "COLLABORATOR"}, ["operator"], None),
+        ({}, [], "the route is off"),
+        ({"head_repo": "someone/repo"}, ["operator"], "not this repository"),
+        ({"head_repo": None}, ["operator"], "head repository could not be read"),
+        ({"author": "someone"}, ["operator"], "not a configured operator login"),
+        ({"author_type": "Bot"}, ["operator"], "is not a user account"),
+        ({"author_type": None}, ["operator"], "is not a user account"),
+        ({"association": "CONTRIBUTOR"}, ["operator"], "association is CONTRIBUTOR"),
+        ({"association": None}, ["operator"], "association is None"),
+        ({"author": None}, ["operator"], "author could not be read"),
+        ({"base_repo": None}, ["operator"], "not this repository"),
+    ],
+)
+def test_the_subscription_route_admits_only_the_operators_own_same_repo_pr(
+    change: dict, logins: list[str], refusal: str | None
+) -> None:
+    """Each case the enumeration beside the predicate names, by its answer."""
+    pr_watch = _load_pr_watch()
+    problem = pr_watch.subscription_route_problem({**_OPERATOR_FACTS, **change}, logins)
+    if refusal is None:
+        assert problem is None
+    else:
+        assert problem is not None and refusal in problem, problem
+
+
+def test_unreadable_route_facts_refuse() -> None:
+    pr_watch = _load_pr_watch()
+    assert "could not be read" in pr_watch.subscription_route_problem(None, ["operator"])
+
+
+def _route_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, str]:
+    """A repository whose base commit has the route off and whose head turns it on."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    env = isolated_git_env()
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    config = repo / "config" / "dev-model.yaml"
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    (repo / ".gitignore").write_text("config/*.local.yaml\n")
+    config.write_text(
+        "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: []\n"
+    )
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    config.write_text(
+        "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: [operator]\n"
+    )
+    git("commit", "-qam", "candidate turns the route on")
+    return repo, base, git("rev-parse", "HEAD")
+
+
+def test_the_route_reads_its_logins_at_the_base_not_the_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pull request that adds its author to the list does not qualify by it."""
+    pr_watch = _load_pr_watch()
+    repo, base, head = _route_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
+    assert pr_watch.subscription_route_logins(base) == []
+    assert pr_watch.subscription_route_logins(head) == ["operator"]
+    assert "the route is off" in pr_watch.subscription_route_problem(
+        _OPERATOR_FACTS, pr_watch.subscription_route_logins(base)
+    )
+
+
+def test_the_untracked_overlay_turns_the_route_on_over_the_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How the kit turns the route on for itself while the tracked file ships it off."""
+    pr_watch = _load_pr_watch()
+    repo, base, _head = _route_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
+    (repo / "config" / "dev-model.local.yaml").write_text(
+        "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: [operator]\n"
+    )
+    assert pr_watch.subscription_route_logins(base) == ["operator"]
+
+
+def test_a_tracked_overlay_refuses_the_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A committed overlay would turn the route on for every checkout of its branch."""
+    pr_watch = _load_pr_watch()
+    repo, base, _head = _route_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
+    overlay = repo / "config" / "dev-model.local.yaml"
+    overlay.write_text(
+        "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: [operator]\n"
+    )
+    subprocess.run(
+        ["git", "add", "-f", str(overlay)], cwd=repo, env=isolated_git_env(), check=True
+    )
+    with pytest.raises(ValueError, match="tracked by Git"):
+        pr_watch.subscription_route_logins(base)
+
+
+@pytest.mark.parametrize("base", [None, "", "HEAD", "main"])
+def test_an_unknown_base_refuses_the_route(base: object) -> None:
+    pr_watch = _load_pr_watch()
+    with pytest.raises(ValueError, match="base commit is unknown"):
+        pr_watch.subscription_route_logins(base)
+
+
+def test_check_subscription_route_fails_closed_on_any_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pr_watch = _load_pr_watch()
+
+    def boom(pr: int) -> dict:
+        raise RuntimeError("gh: not found")
+
+    monkeypatch.setattr(pr_watch, "fetch_route_facts", boom)
+    assert "could not be read" in pr_watch.check_subscription_route(9)
+
+
+_QUALIFYING_FACTS = {
+    "author": "alice", "author_type": "User", "association": "OWNER",
+    "head_repo": "o/r", "base_repo": "o/r", "base_sha": "b" * 40, "head_sha": "c" * 40,
+}
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "expect"),
+    [
+        (None, None, None),
+        ("B" * 40, None, None),
+        (None, "C" * 40, None),
+        ("d" * 40, None, "is not the base its operator logins were read at"),
+        (None, "e" * 40, "is not the commit under review"),
+    ],
+)
+def test_the_route_binds_to_the_forges_base_and_head(
+    monkeypatch: pytest.MonkeyPatch, base, head, expect
+) -> None:
+    """#1566, CodeRabbit: a retargeted base between the poll's two reads, or a
+    head the forge does not report for this pull request, refuses the route."""
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(pr_watch, "subscription_route_logins", lambda base: ["alice"])
+    monkeypatch.setattr(pr_watch, "fetch_route_facts", lambda pr: dict(_QUALIFYING_FACTS))
+    verdict = pr_watch.check_subscription_route(9, base, head)
+    if expect is None:
+        assert verdict is None
+    else:
+        assert expect in verdict
+
+
+def test_route_facts_carry_the_forges_head_sha(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(
+        pr_watch, "_gh_json",
+        lambda _args: {"head": {"sha": "c" * 40, "repo": {"full_name": "o/r"}}},
+    )
+    assert pr_watch.fetch_route_facts(9)["head_sha"] == "c" * 40
+
+
+def _record_with_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pr_watch, problem: str | None, **kw
+) -> dict:
+    monkeypatch.setattr(pr_watch, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(
+        pr_watch, "_gh_json", lambda _args: {"number": 7, "headRefOid": "reviewed-head"}
+    )
+    monkeypatch.setattr(pr_watch, "check_subscription_route", lambda pr: problem)
+    return pr_watch.record_review(7, "fallback:panel", "reviewed-head", **kw)
+
+
+def test_record_review_stores_the_boundary_for_a_qualifying_pr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr_watch = _load_pr_watch()
+    report = _record_with_route(tmp_path, monkeypatch, pr_watch, None, route="subscription")
+    assert report["review_receipt"]["boundary"] == "none (operator-authored, subscription)"
+    assert pr_watch.load_state(7)["review_receipt"]["boundary"] == (
+        "none (operator-authored, subscription)"
+    )
+    assert "no credential-free boundary" in pr_watch.render_record_review(report)
+
+
+def test_record_review_refuses_the_route_and_saves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr_watch = _load_pr_watch()
+    with pytest.raises(ValueError, match="--route subscription is refused.*not a configured"):
+        _record_with_route(
+            tmp_path, monkeypatch, pr_watch,
+            "the PR's author x is not a configured operator login", route="subscription",
+        )
+    assert "review_receipt" not in pr_watch.load_state(7)
+
+
+def test_record_review_without_the_route_records_no_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr_watch = _load_pr_watch()
+    report = _record_with_route(tmp_path, monkeypatch, pr_watch, "unused")
+    assert "boundary" not in report["review_receipt"]
+
+
+def test_record_review_refuses_an_unknown_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr_watch = _load_pr_watch()
+    with pytest.raises(ValueError, match="unknown review route"):
+        _record_with_route(tmp_path, monkeypatch, pr_watch, None, route="host")
+
+
+def test_the_disposition_names_the_boundary() -> None:
+    pr_watch = _load_pr_watch()
+    receipt = {
+        "head": "abc123",
+        "source": "fallback:panel",
+        "boundary": "none (operator-authored, subscription)",
+    }
+    assert "- boundary: none (operator-authored, subscription)" in (
+        pr_watch.disposition_body(receipt, "No findings.")
+    )
+    del receipt["boundary"]
+    assert "boundary" not in pr_watch.disposition_body(receipt, "No findings.")
+
+
+def test_a_composed_deltas_disposition_names_the_carried_boundary() -> None:
+    """#1566 panel, correctness F4: a delta recorded without --route onto a route
+    parent posts a comment that still says no boundary held."""
+    pr_watch = _load_pr_watch()
+    receipt = {
+        "head": "final-head",
+        "source": "fallback:delta",
+        "coverage": {
+            "version": 1,
+            "full_parent": {
+                "head": "p", "source": "fallback:panel",
+                "boundary": "none (operator-authored, subscription)",
+            },
+            "deltas": [],
+        },
+    }
+    assert (
+        "- boundary: none (operator-authored, subscription), carried from the composed coverage"
+        in pr_watch.disposition_body(receipt, "No findings.")
+    )
+
+
+def test_a_disposition_prints_the_carried_boundary_as_recorded() -> None:
+    """#1566 delta, correctness F1: the comment shows the value the coverage
+    recorded, not the engine's constant, and no line when nothing was recorded."""
+    pr_watch = _load_pr_watch()
+    malformed = {
+        "head": "h",
+        "source": "fallback:delta",
+        "coverage": {
+            "version": 1,
+            "full_parent": {"head": "p", "source": "fallback:panel", "boundary": "weird"},
+            "deltas": [],
+        },
+    }
+    body = pr_watch.disposition_body(malformed, "x")
+    assert "- boundary: weird, carried from the composed coverage" in body
+    assert "operator-authored" not in body
+    empty = {"head": "h", "source": "fallback:panel", "boundary": ""}
+    assert "- boundary:" not in pr_watch.disposition_body(empty, "x")
+
+
+_ROUTE_RECEIPT = {
+    "head": "abc123",
+    "source": "fallback:panel",
+    "lenses": ["adversarial", "correctness"],
+    "boundary": "none (operator-authored, subscription)",
+}
+
+
+def test_a_route_receipt_is_evidence_while_the_pr_still_qualifies() -> None:
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    report = pr_watch.build_report(
+        view, [], set(), review_receipt=dict(_ROUTE_RECEIPT), route_problem=None,
+        **_settled(view),
+    )
+    assert report["mergeable"] is True
+    assert report["review_evidence"]["boundary"] == "none (operator-authored, subscription)"
+    assert "no credential-free boundary held" in pr_watch.render(report)
+
+
+@pytest.mark.parametrize("route_problem", ["the route is off: …", "_unset", 0])
+def test_a_route_receipt_for_a_pr_that_no_longer_qualifies_is_not_evidence(
+    route_problem: object,
+) -> None:
+    """Re-judged each poll; an unchecked route or a non-verdict counts as a refusal."""
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    kwargs = {} if route_problem == "_unset" else {"route_problem": route_problem}
+    report = pr_watch.build_report(
+        view, [], set(), review_receipt=dict(_ROUTE_RECEIPT), **kwargs, **_settled(view)
+    )
+    assert report["mergeable"] is False
+    assert report["review_evidence"]["valid"] is False
+    assert report["review_evidence"]["route_problem"]
+    assert [b for b in report["merge_blockers"] if "subscription route" in b]
+
+
+def test_bot_coverage_still_counts_beside_a_refused_route_receipt() -> None:
+    pr_watch = _load_pr_watch()
+    view = _green_view(reviews=[_review("coderabbitai", "abc123", "2026-07-25T12:00:00Z")])
+    report = pr_watch.build_report(
+        view, [], set(), review_receipt=dict(_ROUTE_RECEIPT),
+        route_problem="the route is off", **_settled(view),
+    )
+    assert report["review_evidence"]["route"] == "bot-coverage"
+    assert not [b for b in report["merge_blockers"] if "subscription route" in b]
+
+
+def test_a_receipt_without_the_route_ignores_the_route_check() -> None:
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    receipt = {k: v for k, v in _ROUTE_RECEIPT.items() if k != "boundary"}
+    report = pr_watch.build_report(
+        view, [], set(), review_receipt=receipt, route_problem="anything", **_settled(view)
+    )
+    assert report["mergeable"] is True
+    assert report["review_evidence"]["boundary"] is None
+
+
+def test_a_delta_composed_on_a_route_parent_carries_the_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later delta recorded without --route must not launder the parent's route."""
+    pr_watch = _load_pr_watch()
+    parent = {**_ROUTE_RECEIPT, "head": "parent-head"}
+    composed, _ = _record_composed(monkeypatch, pr_watch, parent)
+    assert "boundary" not in composed
+    assert composed["coverage"]["full_parent"]["boundary"] == (
+        "none (operator-authored, subscription)"
+    )
+    assert pr_watch._uses_subscription_route(composed)
+    view = _green_view(headRefOid="final-head")
+    refused = pr_watch.build_report(
+        view, [], set(), review_receipt=composed, route_problem="the route is off",
+        **_settled(view),
+    )
+    assert refused["mergeable"] is False
+    accepted = pr_watch.build_report(
+        view, [], set(), review_receipt=composed, route_problem=None, **_settled(view)
+    )
+    assert accepted["review_evidence"]["valid"] is True
+
+
+def test_a_boundary_the_engine_did_not_write_is_malformed() -> None:
+    pr_watch = _load_pr_watch()
+    with pytest.raises(ValueError, match="boundary is malformed"):
+        pr_watch._receipt_caveats({"boundary": "host sandbox"})
+
+
+def test_the_route_flag_is_only_valid_with_record_review(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pr_watch = _load_pr_watch()
+    with pytest.raises(SystemExit):
+        pr_watch.main(["9", "--route", "subscription"])
+    assert "--route is only valid with --record-review" in capsys.readouterr().err
+
+
+def test_the_cli_threads_the_route_to_the_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(pr_watch, "resolve_pr", lambda explicit: 9)
+    monkeypatch.setattr(pr_watch, "_gh_json", lambda args: {"number": 9, "headRefOid": "abc123"})
+    monkeypatch.setattr(
+        pr_watch, "fetch_check_details", lambda pr, **kw: pr_watch.CheckDetails([], "ok")
+    )
+    monkeypatch.setattr(pr_watch, "check_subscription_route", lambda pr: None)
+    saved: list[dict] = []
+    monkeypatch.setattr(pr_watch, "save_state", lambda pr, state: saved.append(state))
+    monkeypatch.setattr(pr_watch, "load_state", lambda pr: {})
+    argv = ["9", "--record-review", "fallback:panel", "--head", "abc123"]
+    assert pr_watch.main([*argv, "--route", "subscription"]) == 0
+    assert saved[-1]["review_receipt"]["boundary"]
+
+
+def test_the_poll_checks_the_route_for_a_route_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The plain poll threads its own route verdict into the report."""
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    monkeypatch.setattr(pr_watch, "resolve_pr", lambda explicit: 9)
+    monkeypatch.setattr(pr_watch, "fetch_pr_view", lambda pr: (view, [], None))
+    monkeypatch.setattr(
+        pr_watch, "fetch_check_details", lambda pr, **kw: pr_watch.CheckDetails([], "ok")
+    )
+    monkeypatch.setattr(
+        pr_watch, "load_state", lambda pr: {"review_receipt": dict(_ROUTE_RECEIPT)}
+    )
+    monkeypatch.setattr(pr_watch, "persist_settle_baseline", lambda pr, report: None)
+    calls: list[int] = []
+
+    def check(pr: int, base: object = None) -> str:
+        calls.append(pr)
+        assert base == (view.get("baseRefOid") or "")
+        return "the route is off"
+
+    monkeypatch.setattr(pr_watch, "check_subscription_route", check)
+    captured: dict = {}
+    real = pr_watch.build_report
+
+    def spy(*args, **kwargs):
+        captured.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pr_watch, "build_report", spy)
+    assert pr_watch.main(["9", "--json", "--no-persist"]) == 0
+    assert calls == [9]
+    assert captured["route_problem"] == "the route is off"
+
+
+def test_an_off_route_costs_no_forge_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr_watch = _load_pr_watch()
+    monkeypatch.setattr(pr_watch, "subscription_route_logins", lambda base: [])
+
+    def no_read(pr: int) -> dict:
+        raise AssertionError("the forge was read for a route that is off")
+
+    monkeypatch.setattr(pr_watch, "fetch_route_facts", no_read)
+    assert "the route is off" in pr_watch.check_subscription_route(9, "a" * 40)
+
+
+def test_the_poll_reports_whether_the_route_qualifies_before_dispatch() -> None:
+    pr_watch = _load_pr_watch()
+    view = _green_view()
+    on = pr_watch.build_report(view, [], set(), route_problem=None, **_settled(view))
+    off = pr_watch.build_report(view, [], set(), route_problem="the route is off", **_settled(view))
+    unchecked = pr_watch.build_report(view, [], set(), **_settled(view))
+    assert on["subscription_route"] == {"qualifies": True, "problem": None}
+    assert off["subscription_route"] == {"qualifies": False, "problem": "the route is off"}
+    assert unchecked["subscription_route"] is None

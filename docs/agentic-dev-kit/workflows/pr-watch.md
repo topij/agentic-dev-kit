@@ -159,6 +159,10 @@ Repeat until the report says **converged**:
    --repair-pending`** (`#1288`): push the repair the receipt's disposition
    announced.
 
+   A fifth says the receipt **ran on the subscription route** and the pull request
+   no longer qualifies for it (`#1534`). Review the head inside a credential-free
+   boundary and record that receipt.
+
    `done` also appears in the report. It is a **legacy alias for `mergeable`**, kept
    so that an older `dev_session.sh` still gates on merge authorization. Prefer
    `converged` / `mergeable`; never assume `done` means "the loop finished."
