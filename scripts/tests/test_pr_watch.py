@@ -14658,6 +14658,28 @@ def test_the_disposition_names_the_boundary() -> None:
     assert "boundary" not in pr_watch.disposition_body(receipt, "No findings.")
 
 
+def test_a_composed_deltas_disposition_names_the_carried_boundary() -> None:
+    """#1566 panel, correctness F4: a delta recorded without --route onto a route
+    parent posts a comment that still says no boundary held."""
+    pr_watch = _load_pr_watch()
+    receipt = {
+        "head": "final-head",
+        "source": "fallback:delta",
+        "coverage": {
+            "version": 1,
+            "full_parent": {
+                "head": "p", "source": "fallback:panel",
+                "boundary": "none (operator-authored, subscription)",
+            },
+            "deltas": [],
+        },
+    }
+    assert (
+        "- boundary: none (operator-authored, subscription), carried from the composed coverage"
+        in pr_watch.disposition_body(receipt, "No findings.")
+    )
+
+
 _ROUTE_RECEIPT = {
     "head": "abc123",
     "source": "fallback:panel",

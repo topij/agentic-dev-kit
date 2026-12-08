@@ -399,9 +399,10 @@ def _deep_merge(
 #: operator's subscription with no credential-free boundary. Empty, as shipped,
 #: turns the route off. Its readers are ``pr_watch.py``'s
 #: ``subscription_route_logins``, which takes this overlay's value over the tracked
-#: one read at the pull request's base, ``kit_doctor.py``, which loads with the
-#: overlay, and ``fallback-review-panel.md``, which reads the merged view. No shell
-#: script reads it. The overlay is what lets the kit repository turn the route on
+#: one read at the pull request's base (``panel_prompt.py`` reaches it through
+#: that function), and ``kit_doctor.py``, which loads with the overlay and reads
+#: the checkout's merged value, advisory only. No shell script and no workflow
+#: document reads it. The overlay is what lets the kit repository turn the route on
 #: for itself while every adopter copying the tracked file gets it off.
 OVERLAYABLE_PREFIXES = (
     "notify.user_key",

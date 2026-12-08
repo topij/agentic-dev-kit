@@ -899,17 +899,23 @@ and a bot's PR keep the boundary requirement. Each of them runs through
 `host_sandbox` or `worker_launcher`, or its review stays pending. One limit is
 documented here, not detected. The forge records who opened a pull request, not
 who wrote its commits. A pull request the operator opens with someone else's
-commits therefore qualifies.
+commits therefore qualifies. So does one opened by the operator's own lanes or
+sessions, whose content an agent wrote, and a same-repository head that a
+collaborator pushes to after it was opened.
 
 The route is for Claude only. It relies on the generated Claude lens definitions,
 whose text allows the route when the launch prompt names it. A Codex cockpit has no
-equivalent and keeps the boundary requirement.
+equivalent and keeps the boundary requirement. That is the cockpit's rule: neither
+engine knows which runtime is calling it. Nor can a definition authenticate its
+prompt. It relaxes its stop on text naming the route, so the check above, at
+prompt assembly, is what keeps a non-qualifying pull request off the route.
 
-**Running it.** First check that the pull request qualifies, before any lens reads
-its text. `pr_watch.py <PR> --json --no-persist` reports `subscription_route`, and
-its `qualifies` must be true on a poll of the head you will review. Otherwise use a
-boundary. `--record-review` checks again, but only after the lenses have run.
-Assemble each prompt with `panel_prompt.py --route subscription`,
+**Running it.** The pull request must qualify before any lens reads its text.
+`panel_prompt.py --route subscription --pr <N>` applies the same check and refuses
+to render a prompt for a pull request that does not qualify, or for one given
+without `--pr`. `pr_watch.py <PR> --json --no-persist` reports the same verdict as
+`subscription_route`. `--record-review` checks again after the lenses have run.
+Assemble each prompt with `panel_prompt.py --route subscription --pr <N>`,
 and never with `--launch`, which `--route` refuses. Launch each lens as the agent
 named after it, from the operator's primary checkout. Give it the staged clone in
 an allocated round, exactly as *Running it* describes. The session then loads the

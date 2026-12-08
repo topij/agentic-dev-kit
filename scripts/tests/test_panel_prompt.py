@@ -3160,6 +3160,65 @@ def test_the_verifier_prompt_takes_the_route_too():
     )
 
 
+def _route_args(repo: Path, *extra: str) -> list[str]:
+    base, head = _revs(repo)
+    tree = _detached_tree(repo, repo.parent, head)
+    return ["--root", str(repo), "--head", head, "--base", base, "--scratch", tree, *extra]
+
+
+def test_the_route_reaches_the_rendered_lens_and_verifier_prompts(repo, tmp_path, monkeypatch, capsys):
+    """End to end through `main`: the route changes what a lens and a verifier are
+    told, so a CLI that dropped `--route` before rendering fails here (#1566 panel,
+    correctness F1)."""
+    pp = _load()
+    monkeypatch.setattr(pp, "_route_check", lambda pr: None)
+    report = _report(tmp_path, "adversarial", "F1: scripts/x.py:3 dead guard (ran pytest, exit 1)\n")
+    for flags in (["--lens", "adversarial", "--branch", "b"],
+                  ["--verifier", "--lens-report", f"adversarial={report}"]):
+        assert pp.main(_route_args(repo, *flags, "--pr", "9", "--route", "subscription")) == 0
+        routed = capsys.readouterr().out
+        assert pp.main(_route_args(repo, *flags, "--pr", "9")) == 0
+        strict = capsys.readouterr().out
+        assert "operator subscription route" in routed, flags
+        assert "credential-free runner selected by the cockpit" not in routed, flags
+        assert "operator subscription route" not in strict, flags
+
+
+def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypatch, capsys):
+    """Checked before the prompt exists, not only when the receipt is recorded
+    (#1566 panel, adversarial F1)."""
+    pp = _load()
+    seen: list[int] = []
+
+    def refuse(pr):
+        seen.append(pr)
+        return "the PR's head is in someone/fork, not this repository"
+
+    monkeypatch.setattr(pp, "_route_check", refuse)
+    args = _route_args(repo, "--lens", "adversarial", "--branch", "b", "--pr", "9",
+                       "--route", "subscription")
+    assert pp.main(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--route subscription is refused for PR #9" in captured.err
+    assert "someone/fork" in captured.err
+    assert seen == [9]
+
+
+def test_a_route_prompt_needs_the_pr(repo, monkeypatch, capsys):
+    pp = _load()
+    monkeypatch.setattr(pp, "_route_check", lambda pr: None)
+    args = _route_args(repo, "--lens", "adversarial", "--branch", "b", "--route", "subscription")
+    assert pp.main(args) == 2
+    assert "--route subscription needs --pr" in capsys.readouterr().err
+
+
+def test_an_unrunnable_route_check_refuses(monkeypatch):
+    pp = _load()
+    monkeypatch.setitem(sys.modules, "pr_watch", None)
+    assert "could not run" in pp._route_check(9)
+
+
 def test_the_route_is_refused_with_launch(capsys):
     """--launch runs inside a boundary; the route is the absence of one."""
     pp = _load()

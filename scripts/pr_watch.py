@@ -4186,6 +4186,8 @@ def disposition_body(receipt: dict, disposition: str) -> str:
             *(
                 [f"- boundary: {_flat(receipt['boundary'])}"]
                 if receipt.get("boundary")
+                else [f"- boundary: {SUBSCRIPTION_BOUNDARY}, carried from the composed coverage"]
+                if _uses_subscription_route(receipt)
                 else []
             ),
             "",
@@ -5416,7 +5418,10 @@ def subscription_route_problem(facts: object, logins: list[str]) -> str | None:
     See the enumeration above this section for every case and its answer.
     """
     if not logins:
-        return f"the route is off: {SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base"
+        return (
+            f"the route is off: {SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base "
+            "and in the local overlay, or the overlay sets it empty"
+        )
     if not isinstance(facts, dict):
         return "the PR's author and head repository could not be read"
     author = facts.get("author")
@@ -7582,7 +7587,8 @@ def main(argv: list[str] | None = None) -> int:
     standing_receipt = None if _under_lane_descriptor() else state.get("review_receipt")
     # Every poll judges the route, for the receipt that records it and for the
     # cockpit deciding whether it may dispatch route lenses. Off costs a local
-    # `git show` only; on adds one forge read.
+    # `git show` of the base's config, plus a config load when the local overlay
+    # exists; on adds one forge read.
     # An absent base reads as "" and refuses without a forge read.
     route_problem: object = check_subscription_route(pr, view.get("baseRefOid") or "")
     report = build_report(

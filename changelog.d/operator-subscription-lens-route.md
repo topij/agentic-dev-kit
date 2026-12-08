@@ -15,14 +15,17 @@ that boundary forward. The poll report gains `review_evidence.boundary`,
 `review_evidence.route_problem` and a top-level `subscription_route`
 (`{qualifies, problem}`), which the cockpit reads before dispatching route lenses.
 Every poll now checks the route. While it is off, that check costs one local
-`git show` of the config at the base. While it is on, it adds one forge read. A receipt that records the route is evidence only
+`git show` of the config at the base, plus a config load when a local overlay
+exists. While it is on, it adds one forge read. A receipt that records the route is evidence only
 while the pull request still qualifies, which every poll checks again. A
 `boundary` value other than the one the engine writes makes composed coverage
 invalid.
 
-ADDED: `panel_prompt.py --route subscription` renders the route's rules into a
-lens or verifier prompt in place of the credential-free runner instruction. It
-is refused with `--launch` and `--agent-definition`.
+ADDED: `panel_prompt.py --route subscription --pr <N>` renders the route's rules
+into a lens or verifier prompt in place of the credential-free runner instruction.
+It checks the same eligibility first and refuses a pull request that does not
+qualify. It also refuses without `--pr`, and with `--launch` or
+`--agent-definition`.
 
 CHANGED: when no boundary is configured but the login list is filled,
 `kit_doctor.py`'s `lens_boundary_problem` also names those logins as able to use

@@ -604,6 +604,24 @@ _SUBSCRIPTION_CREDENTIALS = (
 )
 
 
+def _route_check(pr: int) -> str | None:
+    """``pr_watch.check_subscription_route`` for ``pr``, from this installation.
+
+    The engine beside this one decides who qualifies (the base's config, the
+    overlay, the forge's author facts), so the gate at prompt assembly and the
+    one at ``--record-review`` are the same predicate. Every failure refuses.
+    """
+    try:
+        engine_dir = str(Path(__file__).resolve().parent)
+        if engine_dir not in sys.path:
+            sys.path.insert(0, engine_dir)
+        import pr_watch  # noqa: PLC0415
+
+        return pr_watch.check_subscription_route(pr)
+    except Exception as exc:  # noqa: BLE001 — an unreadable check never qualifies
+        return f"the route check could not run: {exc}"
+
+
 def _tree_block(
     scratch: str | None,
     item: str = "Scratch namespace",
@@ -1279,6 +1297,17 @@ def build(
     # the resulting empty diff.
     o_root = _override("--root", args.root)
     root = (Path(o_root) if o_root else REPO_ROOT).resolve()
+    # The subscription route (#1534) is checked HERE, before any prompt exists for
+    # a lens to run with the operator's credentials; `--record-review` checking
+    # afterwards is too late to stop the exposure (#1566 panel, adversarial F1).
+    if getattr(args, "route", None) is not None:
+        if args.pr is None:
+            raise PromptError("--route subscription needs --pr: the route is checked "
+                              "against that pull request before any prompt is rendered")
+        problem = _route_check(args.pr)
+        if problem:
+            raise PromptError(f"--route subscription is refused for PR #{args.pr}: {problem}. "
+                              "Review it inside a credential-free boundary instead")
     # One validator, every optional override. See _override for why this is not
     # done per-flag.
     o_branch = _override("--branch", args.branch)
