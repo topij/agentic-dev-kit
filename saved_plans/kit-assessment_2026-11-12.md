@@ -775,8 +775,11 @@ go-ahead, ticket by ticket.
   `cs-toolkit`. Without one the work is not started or filed: the session names what is
   missing and asks the operator. This does not change how a review finding is handled: one above LOW is
   still repaired or taken to the operator, and D3 covers LOW findings only, with its
-  safety-critical carve-out. `AGENTS.md`'s ground rules state this test, so a session
-  in this repository meets it without opening this file.
+  safety-critical carve-out. `AGENTS.md`'s ground rules state this test and send a
+  session to this step before it proposes or files full-profile work. They do not carry
+  the rulings of 2026-12-04, in the bullet *The test applied to tickets that already
+  existed* below, which say how the test reads a failure seen only in
+  `topij/OpenKitchen` and an adopter the text does not name.
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
@@ -832,7 +835,9 @@ go-ahead, ticket by ticket.
      #990.
   3. "An adopter" with no name is treated as `cs-toolkit` unless the operator says
      otherwise.
-  4. A bug found by reading stays out of the test as a class. The exception is the full
+  4. The test is not applied to a bug, a wording error or a test gap found by reading,
+     as a class: none of them is a feature, added hardening or adopter-proofing, so such
+     a ticket is not retired for lacking an observed failure. The exception is the full
      install path, frozen to repairs: a defect there with no observed break is a
      candidate for retirement, as #295 and #338 were.
   5. #534 and #1170 stay open and came off step 6c's ticket line.
