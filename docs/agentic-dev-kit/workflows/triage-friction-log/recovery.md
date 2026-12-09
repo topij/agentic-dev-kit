@@ -379,8 +379,9 @@ it and has a settled status. In a forge operation's nested log the pair shares a
 `intent_digest`. In the top-level tracker log it shares `candidate_id` and
 `proposal_digest`, because the engine's tracker attempts carry no `intent_digest`
 (#1542); an entry there that does carry one still pairs by it. A tracker create answered
-`failed` or `ambiguous` and later reconciled leaves an unpaired entry between, so that run
-stays held. The layout an LLM-only session records adds a
+`failed` or `ambiguous` and later reconciled leaves an unpaired entry between, so a
+finished run with one stays held on this route; the `forge-finalize` shapes below admit it
+(#1568). The layout an LLM-only session records adds a
 `completion.merge_read_back` of `merged: true` whose `final_head` equals the top-level
 `reviewed_head` and which must name the `merge_commit`; one that does not stays held.
 The engine's layout keeps the reviewed head under `archive_sweep`, and its last forge
@@ -417,6 +418,18 @@ phase `forge-finalize`, every tracker and notification operation `verified` with
 attempt logs, `branch-create`, `commit`, `push` and `pull-request` `verified` with settled
 attempt logs, and after them only `pr-watch`, or `pr-watch` then `merge-read-back`, the
 last of which is neither `verified` nor `unsettled`. Both of those only read.
+In the top-level tracker log, and only there, a create that `resume` reconciled counts as
+settled (#1568): an `attempting` entry answered `failed` or `ambiguous`, then any number
+of `ambiguous` entries and one `verified`, all consecutive and all with the same pairing
+key (as above: the `intent_digest` when an entry carries one, else `candidate_id` and
+`proposal_digest`), where the `verified` entry and its read-back name
+the same identifier and that identifier is in `verified_tracker_identifiers`. That is the
+log `resume` writes when it reads a lost create back exactly. A trailing `failed` or
+`ambiguous`, a reconciled identifier the state does not list as verified, or any entry
+in the run with another pairing keeps the state held. So does a pre-existing non-exact
+match whose reconciliation took more than one search: its log has an `ambiguous` entry
+before the `verified` one and no `attempting` entry. One exact search leaves a lone
+`verified`, which was already settled.
 A lone `pr-watch` left `unsettled` after those writes is the ordinary wait for checks,
 which `resume` retries while the pull request is open. Once the operator has merged it
 before a `resume` persisted the terminal receipt, no retry settles it: `pr_watch.py`

@@ -2114,12 +2114,36 @@ class _CreatingTracker:
         return ProviderObservation("verified", {"number": number}, record, "created-and-read-back")
 
 
-def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int = 0, watch: str = "ambiguous") -> dict:
+class _LosingTracker(_CreatingTracker):
+    """Files every payload, but answers the create at index `lost` `ambiguous`,
+    as a lost response does; a later search reads the issue back exactly, so the
+    next `resume` reconciles it to `verified` (#1568)."""
+
+    def __init__(self, lost: int) -> None:
+        super().__init__()
+        self.lost = lost
+
+    def search(self, destination: dict, marker: str) -> list[dict]:
+        return [record for record in self.created if record["marker"] == marker]
+
+    def create(self, destination: dict, payload: dict) -> ProviderObservation:
+        observed = super().create(destination, payload)
+        if len(self.created) - 1 == self.lost:
+            return ProviderObservation("ambiguous", None, None)
+        return observed
+
+
+def _stuck_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int = 0, watch: str = "ambiguous", lost: int | None = None
+) -> dict:
     """Finalize to a pull request whose head then moved: the state `resume` cannot leave.
 
     `filed` adds that many inbox blocks and approves each one, so the run files
     a tracker ticket for each before it finalizes and its top-level `attempts`
     log holds the engine's own `attempting`/`verified` pair per create (#1542).
+    `lost` answers that create `ambiguous` instead: the run holds, and the next
+    `resume` reads the ticket back, reconciles it to `verified` and finalizes,
+    leaving `attempting`/`ambiguous`/`verified` for it in the log (#1568).
     `watch="unsettled"` instead leaves the watch waiting on checks at the
     engine's own head, and its `merged` read-back is a merge at that head (#1568).
     """
@@ -2159,11 +2183,22 @@ def _stuck_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, filed: int 
         if watch == "ambiguous"
         else ProviderObservation("unsettled", {**native_watch_receipt(pr_url, commit), "converged": False}, {**pr_read_back, "headRefOid": commit, "mergedAt": None}),
     ])
+    tracker = (_CreatingTracker() if lost is None else _LosingTracker(lost)) if filed else None
     held = run(
         "resume", context="interactive", request={**request, "finalize": True, "worktree": str(worktree)},
-        start=root, approval_context=context, forge=forge, tracker=_CreatingTracker() if filed else None,
+        start=root, approval_context=context, forge=forge, tracker=tracker,
     )
     assert held["outcome"] == "operator-held"
+    if lost is not None:
+        # Held on the lost create, before any forge write; the next `resume`
+        # reconciles it and finalizes with the same forge queue.
+        assert [item["status"] for item in loads_exact(state_path.read_bytes())["operations"]][-1] == "ambiguous"
+        assert {name for name, _ in forge.calls} <= {"authority:protected-head"}
+        held = run(
+            "resume", context="interactive", request={"finalize": True, "worktree": str(worktree)},
+            start=root, forge=forge, tracker=tracker,
+        )
+        assert held["outcome"] == "operator-held"
     if watch == "unsettled":
         # The ordinary wait for checks on an open pull request: the next finalize
         # run polls it again, and nothing names `recover` (#1568 review F1).
@@ -2517,6 +2552,170 @@ def test_recover_retires_a_sweep_merged_while_its_watch_was_unsettled(
     assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
     restarted = run("new", context="interactive", request={}, start=root)
     assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
+
+
+@pytest.mark.evidence
+def test_recover_retires_a_merged_unsettled_watch_whose_run_reconciled_a_tracker_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1568, second fix: the adopter's run filed two tickets, the second create
+    answered `ambiguous`, and a later `resume` read it back and reconciled it to
+    `verified` before finalizing. Its watch was left `unsettled` and the sweep
+    pull request merged. The reconciled create's three log entries are settled,
+    so `recover` with the forge retires the state on the #1569 proofs."""
+    stuck = _stuck_sweep(tmp_path, monkeypatch, filed=2, watch="unsettled", lost=1)
+    root, state_path, raw = stuck["root"], stuck["state_path"], stuck["raw"]
+    state = loads_exact(raw)
+    # The adopter's log, written by the engine itself, asserted so a writer
+    # change cannot turn this test green for another reason.
+    first, second = stuck["filed_ids"]
+    assert [(item["candidate_id"], item["status"]) for item in state["attempts"]] == [
+        (first, "attempting"), (first, "verified"),
+        (second, "attempting"), (second, "ambiguous"), (second, "verified"),
+    ]
+    assert all(set(item) == ENGINE_TRACKER_ATTEMPT_KEYS for item in state["attempts"])
+    reconciled = state["attempts"][-1]
+    assert reconciled["verified_route"] == "ambiguous-response-then-exact-read-back"
+    assert len({(item["candidate_id"], item["proposal_digest"]) for item in state["attempts"][2:]}) == 1
+    assert state["verified_tracker_identifiers"] == [state["attempts"][1]["returned_identifier"], reconciled["returned_identifier"]]
+    assert [(item["kind"], item["status"]) for item in state["finalization_operations"]] == [
+        ("branch-create", "verified"), ("commit", "verified"), ("push", "verified"), ("pull-request", "verified"), ("pr-watch", "unsettled"),
+    ]
+    sweep = _land_fixed_sweep(stuck)
+    planned = _plan_merged_in_own_process(root, stuck["merged"])
+    assert (planned["outcome"], planned["waiting_on"]) == ("operator-held", "recovery-approval")
+    assert planned["detail"] == "merged sweep state captured for retirement"
+    plan = planned["recovery_plan"]
+    assert plan["action_core"]["action"] == "retire-merged-sweep-state"
+    evidence = plan["action_core"]["merged_sweep_evidence"]
+    assert evidence["merge_commit"] == sweep
+    assert evidence["verified_tracker_identifiers"] == state["verified_tracker_identifiers"]
+    assert sorted(evidence["swept_candidates"]) == sorted(["TRI-01", first, second])
+    assert state_path.read_bytes() == raw
+    core_digest = plan["action_core_digest"]
+    supplied = {"decision": "approve", "source": "current-session", "approver_identity": "operator", "core_digest": core_digest}
+    context = ApprovalContext("current-session", "operator", {"decision": "approve", "approver_identity": "operator", "core_digest": core_digest})
+    forge = FakeForge([])
+    forge.pull_request_read_back = stuck["merged"]
+    recovered = run("recover", context="interactive", request={"recovery_approval": supplied}, start=root, approval_context=context, forge=forge)
+    assert recovered["outcome"] == "operator-held"
+    assert loads_exact(state_path.read_bytes())["kind"] == "recovered-safe-to-restart"
+    assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
+
+
+@pytest.mark.evidence
+@pytest.mark.parametrize("change", [
+    "none", "answer-failed", "reconciled-twice", "failed-then-ambiguous",
+    "trailing-attempting", "trailing-ambiguous", "trailing-failed", "trailing-reconciliation-ambiguous",
+    "identifier-not-listed", "identifiers-not-a-list", "identifiers-not-strings", "identifier-not-a-string",
+    "read-back-names-another", "read-back-not-a-dict",
+    "answer-other-candidate", "answer-other-proposal", "verified-other-candidate", "verified-other-proposal",
+    "middle-other-proposal", "keyless-run", "failed-after-answer", "interleaved", "no-attempting",
+    "answer-attempting", "verified-status-other",
+])
+def test_a_reconciled_tracker_create_is_settled_only_on_its_own_terms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """#1568: the tracker log a reconciled create leaves (`attempting`, `failed`
+    or `ambiguous`, any `ambiguous` retries, `verified`) is settled only when every
+    entry pairs under one key and the read-back's identifier is one the state
+    lists as verified. Each case starts from the engine's own reconciled state and
+    changes only the log or the identifier list, so the rule under test is what
+    refuses."""
+    from triage.recovery import unsettled_watch_shape
+
+    stuck = _stuck_sweep(tmp_path, monkeypatch, filed=2, watch="unsettled", lost=1)
+    state = loads_exact(stuck["raw"])
+    attempts = state["attempts"]
+    first, attempting, answer, verified = attempts[0], attempts[2], attempts[3], attempts[4]
+    assert [item["status"] for item in attempts] == ["attempting", "verified", "attempting", "ambiguous", "verified"]
+    accepted = {"none", "answer-failed", "reconciled-twice", "failed-then-ambiguous"}
+    if change == "answer-failed":
+        answer["status"] = "failed"
+    elif change == "reconciled-twice":
+        attempts.insert(4, deepcopy(answer))
+    elif change == "failed-then-ambiguous":
+        answer["status"] = "failed"
+        attempts.insert(4, {**deepcopy(answer), "status": "ambiguous"})
+    elif change == "trailing-attempting":
+        del attempts[3:]
+    elif change == "trailing-ambiguous":
+        del attempts[4:]
+    elif change == "trailing-failed":
+        answer["status"] = "failed"
+        del attempts[4:]
+    elif change == "trailing-reconciliation-ambiguous":
+        verified.update(status="ambiguous", returned_identifier=None, read_back={"matches": []})
+    elif change == "identifier-not-listed":
+        state["verified_tracker_identifiers"] = state["verified_tracker_identifiers"][:1]
+    elif change == "identifiers-not-a-list":
+        state["verified_tracker_identifiers"] = verified["returned_identifier"]
+    elif change == "identifiers-not-strings":
+        state["verified_tracker_identifiers"] = [*state["verified_tracker_identifiers"], 7]
+    elif change == "identifier-not-a-string":
+        state["verified_tracker_identifiers"] = [*state["verified_tracker_identifiers"], None]
+        verified["returned_identifier"] = None
+        verified["read_back"] = {**verified["read_back"], "identifier": None}
+    elif change == "read-back-names-another":
+        verified["read_back"] = {**verified["read_back"], "identifier": state["verified_tracker_identifiers"][0]}
+    elif change == "read-back-not-a-dict":
+        verified["read_back"] = None
+    elif change in {"answer-other-candidate", "verified-other-candidate"}:
+        (answer if change.startswith("answer") else verified)["candidate_id"] = first["candidate_id"]
+    elif change in {"answer-other-proposal", "verified-other-proposal"}:
+        (answer if change.startswith("answer") else verified)["proposal_digest"] = first["proposal_digest"]
+    elif change == "middle-other-proposal":
+        attempts.insert(4, {**deepcopy(answer), "proposal_digest": first["proposal_digest"]})
+    elif change == "keyless-run":
+        for item in (attempting, answer, verified):
+            del item["candidate_id"]
+    elif change == "failed-after-answer":
+        attempts.insert(4, {**deepcopy(answer), "status": "failed"})
+    elif change == "interleaved":
+        attempts.insert(4, deepcopy(attempts[1]))
+    elif change == "no-attempting":
+        del attempts[2]
+    elif change == "answer-attempting":
+        answer["status"] = "attempting"
+    elif change == "verified-status-other":
+        verified["status"] = "unsettled"
+    shape = unsettled_watch_shape(state)
+    if change in accepted:
+        assert shape == {"pull_request": stuck["merged"]["url"], "branch": stuck["merged"]["headRefName"], "engine_head": stuck["commit"]}
+    else:
+        assert shape is None
+
+
+@pytest.mark.evidence
+def test_a_reconciled_tracker_create_admits_the_stuck_shape_but_not_a_finalization_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1568: `merged_sweep_shape` reads the same tracker log, so a stuck sweep
+    whose run reconciled a create is admitted too. The finalization logs keep the
+    strict rule: the same `attempting`/`ambiguous`/`verified` run there is not
+    settled, because nothing records a forge write's reconciliation. That is
+    checked both on the function's default and at `_sweep_finalize_shape`'s own
+    call for each writing forge operation."""
+    from triage.recovery import _SETTLED, _attempt_log_settled, _intent_pairing, merged_sweep_shape
+
+    stuck = _stuck_sweep(tmp_path, monkeypatch, filed=2, lost=1)
+    state = loads_exact(stuck["raw"])
+    assert [item["status"] for item in state["attempts"]] == ["attempting", "verified", "attempting", "ambiguous", "verified"]
+    assert merged_sweep_shape(state) == {"pull_request": stuck["merged"]["url"], "branch": stuck["merged"]["headRefName"], "engine_head": stuck["commit"]}
+    log = [{"status": "attempting", "intent_digest": "x"}, {"status": "ambiguous", "intent_digest": "x"}, {"status": "verified", "intent_digest": "x"}]
+    assert _attempt_log_settled(log, _SETTLED) is False
+    assert _attempt_log_settled(log, _SETTLED, _intent_pairing) is False
+    for index in range(4):
+        forged = loads_exact(stuck["raw"])
+        operation = forged["finalization_operations"][index]
+        attempting = {**operation["attempts"][0], "status": "attempting"}
+        # The `verified` entry names a listed identifier, as a reconciled
+        # tracker create's does, so only the call's strictness refuses it.
+        listed = forged["verified_tracker_identifiers"][0]
+        verified = {**operation["attempts"][-1], "status": "verified", "returned_identifier": listed}
+        verified["read_back"] = {**(verified.get("read_back") or {}), "identifier": listed}
+        operation["attempts"] = [attempting, {**attempting, "status": "ambiguous"}, verified]
+        assert merged_sweep_shape(forged) is None, operation["kind"]
 
 
 @pytest.mark.evidence
