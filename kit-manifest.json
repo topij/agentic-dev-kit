@@ -156,7 +156,7 @@
         "docs/agentic-dev-kit/workflows/triage-friction-log.md"
       ],
       "role": "workflow",
-      "sha256": "38fc9d619c6dc1fb8c9bc06765820483fe9a555c935a9a166d9d91423245af82"
+      "sha256": "c5ba78e82632ab18fa2279e280e057008edbd9abd7bb93f0f8ffbb88860b492c"
     },
     "docs/agentic-dev-kit/workflows/triage-friction-log/state-schema.md": {
       "required_by": [

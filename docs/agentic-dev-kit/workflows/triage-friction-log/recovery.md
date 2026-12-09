@@ -425,8 +425,9 @@ key (as above: the `intent_digest` when an entry carries one, else `candidate_id
 `proposal_digest`), where the `verified` entry and its read-back name
 the same identifier and that identifier is in `verified_tracker_identifiers`. That is the
 log `resume` writes when it reads a lost create back exactly. A trailing `failed` or
-`ambiguous`, a reconciled identifier the state does not list as verified, or any entry
-in the run with another pairing keeps the state held. So does a pre-existing non-exact
+`ambiguous`, a reconciled identifier the state does not list as verified, or an entry
+inside that sequence, from the `attempting` entry to the `verified` one, with another
+pairing key, or with none, keeps the state held. So does a pre-existing non-exact
 match whose reconciliation took more than one search: its log has an `ambiguous` entry
 before the `verified` one and no `attempting` entry. One exact search leaves a lone
 `verified`, which was already settled.
