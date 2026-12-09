@@ -466,8 +466,16 @@ matched to a step by its title and branch:
 
 The **Tickets:** lines were brought to what was open on 2026-12-09: #1296, #345, #1370,
 #1145, #414, #1172 and #1394 came off as completed, and #1499, #1520, #1526 and #1530
-went onto step 3d's line. On 2026-12-09 the operator chose step 5a's budget half as the
-next step, after the D3 trial is judged on 2026-12-13.
+went onto step 3d's line. On 2026-12-09 the operator chose the order that follows the
+D3 trial's judgement on 2026-12-13: step 5a's budget half, the first tag (D5, step 6a),
+step 3e, then step 3d's remainder. The trial is judged on issues opened per merged pull
+request as well as on monthly inflow.
+
+On the same day, on the operator's go-ahead, each open issue that lacked a priority
+label or an execution label was given one; each had been filed after step 1b's pass.
+Run on 2026-12-09 after that, `gh issue list --state open --limit 1000 --search
+'-label:P1 -label:P2 -label:P3'` printed nothing, and so did the same command with
+`--search '-label:execution:cloud -label:execution:local -label:execution:unknown'`.
 
 ### Step 0. The operator's decisions
 
@@ -509,7 +517,8 @@ that wrote this document, taking the recommendation given for each, except D4: i
   reverses the ticket half of *LOW findings: delta review or ticket* in
   `fallback-review-panel.md`, so it is a change to that shared document in its own pull
   request (step 1a). The trial runs for a month from the day that merges and is judged
-  against the monthly inflow in M3.
+  against the monthly inflow in M3. On 2026-12-09 the operator added a second measure,
+  issues opened per merged pull request.
 - **D4. Whether the full profile is meant for repositories other than the author's:
   no, decided on 2026-11-25.** The full profile is for this repository and
   `in-parallel-oy/cs-toolkit`, on Claude Code and Codex. The operator's other
@@ -779,7 +788,10 @@ go-ahead, ticket by ticket.
   session to this step before it proposes or files full-profile work. They do not carry
   the rulings of 2026-12-04, in the bullet *The test applied to tickets that already
   existed* below, which say how the test reads a failure seen only in
-  `topij/OpenKitchen` and an adopter the text does not name.
+  `topij/OpenKitchen` and an adopter the text does not name. On 2026-12-09 the operator
+  decided that ruling 3 and the first sentence of ruling 2 there govern new work as
+  well, so a session applies a wider test than the one `AGENTS.md` states. By the same
+  decision `AGENTS.md` stays as it is, because it sends a session here.
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
@@ -842,6 +854,11 @@ go-ahead, ticket by ticket.
      candidate for retirement, as #295 and #338 were.
   5. #534 and #1170 stay open and came off step 6c's ticket line.
   6. #607 moved to `cs-toolkit`'s tracker and was retired here.
+
+  On 2026-12-09 the operator decided that ruling 3 and the first sentence of ruling 2
+  govern new work as well as tickets that already existed. The hold on #988, #989 and
+  #990 in ruling 2 was not part of that decision. The operator also confirmed the
+  wording of ruling 4 above.
 
   Each retirement the pass made carries its reason in its closing comment on the
   tracker. The pass's working notes are local to the primary checkout and untracked
