@@ -697,7 +697,7 @@
         "scripts/lib/triage/engine.py"
       ],
       "role": "engine",
-      "sha256": "d62dc1c10e31934af00e08351ec3e5c6da98a82aa15d51e63b9f583cd156e9b4"
+      "sha256": "901f1706ad7ffba6e1fec658cbc87d43c64eb6ce2fd51159d852259464363516"
     },
     "scripts/lib/triage/storage.py": {
       "required_by": [
