@@ -525,7 +525,8 @@ def _reconciled_end(
       `verified_tracker_identifiers` is not a list of strings;
     - a trailing `failed` or `ambiguous` with no `verified` after it, which may
       be a ticket still to be found;
-    - any entry in the run that pairs under another key, or under none;
+    - any entry inside the reconciliation, from the `attempting` entry to the
+      `verified` one, that pairs under another key, or under none;
     - a `verified` entry whose identifier differs from its read-back's or is
       not in `verified_tracker_identifiers`;
     - a `failed` after the answer, which the reconciliation never writes;
