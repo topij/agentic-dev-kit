@@ -449,6 +449,26 @@ No ticket is filed by this document; filing is the operator's go-ahead.
 A step's **Tickets:** line, added by step 1b, names the open tickets on that step's
 subject; it does not claim that delivering them completes the step.
 
+**Status on 2026-12-09.** Read from `gh pr list --state merged --limit 250 --json
+number,title,mergedAt,headRefName` at `1eef133` on that date, with each pull request
+matched to a step by its title and branch:
+
+- Steps 1a, 1b, 2a and 2c carry their own notes below. Step 2b's pull request is #1465,
+  2d's are #1443, #1463 and #1464, 2e's is #1441, 3a's is #1440, 3b's is #1479 and 3c's
+  is #1482.
+- Step 3d's shared runner and process-group stop are adopted. The handoff's *Whole-kit
+  plan* entry says what stays off the runner, and the step's ticket line names the
+  remainder.
+- Step 4b has an opt-in Git isolation fixture (`isolate_git` in
+  `scripts/tests/conftest.py`, from #1550) and no autouse layer.
+- No merged pull request in that listing is for step 3e, 4a, 4c, 5a, 5b, 5c, 5d or 7,
+  or for step 6a's tag and export. `git tag -l` printed nothing at the same sha.
+
+The **Tickets:** lines were brought to what was open on 2026-12-09: #1296, #345, #1370,
+#1145, #414, #1172 and #1394 came off as completed, and #1499, #1520, #1526 and #1530
+went onto step 3d's line. On 2026-12-09 the operator chose step 5a's budget half as the
+next step, after the D3 trial is judged on 2026-12-13.
+
 ### Step 0. The operator's decisions
 
 These gate the steps that follow. The operator made them on 2026-11-12, in the session
@@ -520,7 +540,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   safety-critical carve-out, and when `post-merge-systemize` runs during the trial.
   **Done when** the document sends a first-occurrence LOW to the disposition alone,
   and the handoff carries the date to judge the trial.
-  **Tickets:** follow-ups #551, #1296, #1433.
+  **Tickets:** follow-ups #551, #1433.
 - **1b. The pass** `[M · tracker only · cloud]`. One pass over the open issues, on the
   operator's approval of each batch, in the manner of the 2026-10 pass:
 
@@ -648,7 +668,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   commits, pin `pytest` and `pyyaml`, set `persist-credentials: false` and
   `timeout-minutes` on the `toolkit` job, and add `.claude/settings.local.json` to
   `.gitignore` and to what `init.sh` seeds. Covers S8 and S9.
-  **Tickets:** #345.
+  **Tickets:** none open.
 
 ### Step 3. One contract, one plumbing
 
@@ -657,11 +677,11 @@ that wrote this document, taking the recommendation given for each, except D4: i
   `triage/model.py` call it. It requires what the strictest copy requires today, and
   #1370's case becomes a named outcome of it. **Done when** a test fails if any of
   those files spells the field checks itself.
-  **Tickets:** #319, #1370, #1371.
+  **Tickets:** #319, #1371.
 - **3b. `pr_watch.py` resolves state through `state_paths`** `[M · safety-critical ·
   local]`. Removes C2 and gives #1145 a single place to change. Owes a changelog
   fragment if a state path moves.
-  **Tickets:** #1145.
+  **Tickets:** none open.
 - **3c. Defaults from one place** `[S · safety-critical · cloud]`. `pr_watch.py`'s
   built-in review defaults are generated from, or pinned by test to, the shipped
   config. Covers C3.
@@ -669,7 +689,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
 - **3d. One runner for `git` and `gh`, one process-group stop** `[M · mixed · local]`.
   A shared module with a timeout, error translation and one `GIT_*` policy, adopted an
   engine at a time. `launch_lane.py`'s group stop becomes the shared one.
-  **Tickets:** #414, #1172, #1219.
+  **Tickets:** #1219, #1499, #1520, #1526, #1530.
 - **3e. One fence scanner** `[S · standard · cloud]`. Per D6: one stdlib scanner under
   `scripts/lib/`, used by `archive_plan_sessions.py`, `review_eval.py`,
   `lib/systemize/normalize.py`, `lib/triage/inbox.py` and `lib/triage/model.py`. Covers
@@ -686,7 +706,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   autouse fixture nulls global and system git configuration, sets a temp `HOME`, and
   puts a `gh` that fails loudly first on `PATH`. Shared `git_repo` and `fake_gh`
   fixtures replace the per-file runners over later pull requests. Covers #97 and #1394.
-  **Tickets:** #97, #543, #788, #1082, #1300, #1394.
+  **Tickets:** #97, #543, #788, #1082, #1300.
 - **4c. Retire the in-test triage model** `[L · standard · cloud]`. Move protocol
   checks onto the real engine's tests. Keep document pins to the two mechanisms that
   already exist: marked-clause equality and whole-file snapshot. Split
@@ -755,8 +775,11 @@ go-ahead, ticket by ticket.
   `cs-toolkit`. Without one the work is not started or filed: the session names what is
   missing and asks the operator. This does not change how a review finding is handled: one above LOW is
   still repaired or taken to the operator, and D3 covers LOW findings only, with its
-  safety-critical carve-out. `AGENTS.md`'s ground rules state this test, so a session
-  in this repository meets it without opening this file.
+  safety-critical carve-out. `AGENTS.md`'s ground rules state this test and send a
+  session to this step before it proposes or files full-profile work. They do not carry
+  the rulings of 2026-12-04, in the bullet *The test applied to tickets that already
+  existed* below, which say how the test reads a failure seen only in
+  `topij/OpenKitchen` and an adopter the text does not name.
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
@@ -800,6 +823,29 @@ go-ahead, ticket by ticket.
   Not proposed: add-on modules that an adopter composes. If the operator takes the proposal, it is the target shape for steps 5a to 5c
   and for *Missed opportunities* item 7. Writing it here re-scopes none of them. Not
   measured: how much of full a pull-request review on top of lite would bring with it.
+- **The test applied to tickets that already existed (rulings of 2026-12-04).** The test
+  above was written for new work. A backlog pass on 2026-12-04 applied it to the open
+  tickets, and the operator ruled, on that date:
+
+  1. The test stays out of review findings for now. Revisit when the D3 trial is judged
+     on 2026-12-13.
+  2. A failure observed only in `topij/OpenKitchen` counts when it is in an engine or
+     workflow this repository or `cs-toolkit` also runs. Tickets about OpenKitchen's own
+     old-install migration are held until it moves to lite, then retired: #988, #989 and
+     #990.
+  3. "An adopter" with no name is treated as `cs-toolkit` unless the operator says
+     otherwise.
+  4. The test is not applied to a bug, a wording error or a test gap found by reading,
+     as a class: none of them is a feature, added hardening or adopter-proofing, so such
+     a ticket is not retired for lacking an observed failure. The exception is the full
+     install path, frozen to repairs: a defect there with no observed break is a
+     candidate for retirement, as #295 and #338 were.
+  5. #534 and #1170 stay open and came off step 6c's ticket line.
+  6. #607 moved to `cs-toolkit`'s tracker and was retired here.
+
+  Each retirement the pass made carries its reason in its closing comment on the
+  tracker. The pass's working notes are local to the primary checkout and untracked
+  (`saved_plans/backlog-pass_2026-12-04.md`).
 
 ### The first three
 

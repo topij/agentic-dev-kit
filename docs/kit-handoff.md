@@ -212,7 +212,8 @@ the hooks every checkout shares. Its residual LOW findings are recorded on PR #1
 (lens definitions rendered for the kit's config) and 3 (migration gaps) are open.
 **Owner:** [#990](https://github.com/topij/agentic-dev-kit/issues/990).
 
-▶ Next: #990 item 1 — render the lens agent definitions from the adopter's config rather than the kit's.
+▶ Next: none while #990 is held. On 2026-12-04 the operator held #988, #989 and #990 until `topij/OpenKitchen` moves
+to lite, after which they are retired (Whole-kit plan, step 8).
 
 ### Reviewer measurement
 
@@ -285,13 +286,10 @@ contains `dd51941b`, and dropped CodeRabbit as a configured reviewer (in-paralle
 #1301's no-bot wording.
 **Owner:** #1116, #990, #1282.
 
-▶ Next: cs-toolkit installed kit `d994f8eb` (in-parallel-oy/cs-toolkit#3091, merged 2026-11-07), after `1eddf599`
-(in-parallel-oy/cs-toolkit#3056), which dropped its `test_systemize_config.py` patch. It then installed `9ee952bb`
-(in-parallel-oy/cs-toolkit#3098, merged 2026-11-08); read on 2026-12-04, the `kit-manifest.json` at cs-toolkit commit
-`b44cc639d` records it as `kit_commit`. Read on 2026-12-07, its `kit-manifest.json` at cs-toolkit commit `b687565c4`
-records `ae80175d`. That upgrade raised #1533–#1540 and #1542. The P1, #1542, merged in #1544 as
-`c54c6e54`, the earliest commit cs-toolkit's next upgrade should target. Its next upgrade runs by `upgrade.md` from the
-`kit_commit` in cs-toolkit's own `kit-manifest.json` when the upgrade starts. #1355 stays open.
+▶ Next: #1567, #1575 and #1573, filed on 2026-12-08 from adopter upgrades and their reviews (the operator's choice on
+2026-12-09). Read on 2026-12-09, the `kit-manifest.json` at cs-toolkit commit `f21ab2e6c` records `1eef1331` as
+`kit_commit`. Its next upgrade runs by `upgrade.md` from the `kit_commit` in cs-toolkit's own `kit-manifest.json` when
+the upgrade starts. #1355 stays open.
 
 ### Lite install profile
 
@@ -323,8 +321,8 @@ for the lite config readers, are on #1368. The parser-based guard on lite docs' 
 
 **Status:** a whole-kit assessment at `fd12e961` on 2026-11-12 ranks what needs work and proposes an ordered
 plan. Step 1a writes D3 into `fallback-review-panel.md` (*LOW findings: delta review or ticket*): a first-occurrence
-LOW is recorded on its pull request and not ticketed. The trial runs from 2026-11-13 to 2026-12-13 (shift these
-dates if step 1a merges later). Run `post-merge-systemize backfill` and the `recorded` search the panel doc names on
+LOW is recorded on its pull request and not ticketed. The trial runs from 2026-11-13 to 2026-12-13 (step 1a merged
+on 2026-11-13 as #1432). Run `post-merge-systemize backfill` and the `recorded` search the panel doc names on
 2026-12-11 and 2026-12-13, ticket each LOW recorded on two or more pull requests (operator approval), and
 judge the trial on 2026-12-13, after that day's run, against the plan's M3 inflow. The rule stays until the operator decides. The first run, due 2026-11-27, ran on 2026-11-29 at `37b5885`, so those two are the runs left. Its `recorded` search was complete and found no LOW still owing a ticket for recurring. It also found the record route used on safety-critical pull requests, which the rule excludes: #1440, #1441, #1442 and #1498, ticketed as #1521, #1522, #1523 and #1524 on 2026-11-30. Its report is `reports/post-merge-systemize_28d_live_2026-11-29.md` in the primary checkout, untracked. Step 1b, the backlog pass, ran on 2026-11-13 with the operator's
 approval of each batch, and each step of the plan names its tickets. Its done-when, no open issue without a priority label, held on 2026-11-13:
@@ -353,14 +351,13 @@ acceptance record and its limits. The model replies were scripted; lane merges r
 On 2026-11-19 the operator accepted step 2c for isolated Claude lanes, including
 the GitHub CLI controls in #1477 and launcher checks in #1478. Ordinary host lanes remain outside that decision.
 
-▶ Next: step 3d's follow-ups. Every site #1508 named now stops its group through
+Step 3d: every site #1508 named now stops its group through
 `lib/subprocess_runner.py`. #1516 added the shared stop and moved `review_eval.py`
 onto it, #1519 moved `launch_lane.py`, and PR #1528 moved `runtime_smoke.py` with an
 explicit claim per registered group (#1517). #1531 moved `reconcile_sessions.sh` and pinned
 `review_eval.py`'s group SIGKILL (#1508's comment of 2026-11-26). PR #1528 took the
 runner's carried LOWs except the unprobed `/proc` zombie-leader note, which
-`group_has_live_member`'s docstring records. The pull request from
-`feat/proc-observer-unknown` has the `/proc` observer report unknown on a `hidepid`
+`group_has_live_member`'s docstring records. #1532 has the `/proc` observer report unknown on a `hidepid`
 mount and on an unreadable `stat` (#1520), and confirm an empty answer with a second
 listing (#1529), tested against a stubbed `/proc` only. #1520 stays open for its run on
 a Linux host with `/proc` mounted `hidepid=2`, which a macOS checkout cannot do. The
@@ -390,6 +387,11 @@ contributions and Codex, was completed on 2026-11-21. Lane merges remain operato
 On 2026-11-22 the operator closed #1370 (delivered by #1440) and #345 (delivered by
 #1441), and narrowed #1371 to its messages-and-prose remainder at P3. The primary
 checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [topij]` under `systemize:` (read on
-2026-11-14), so the D3 trial runs from that checkout; the tracked value stays `[]`. Time-bound: the D3 trial's remaining systemize runs are on
-2026-12-11 and 2026-12-13, and its judgement on 2026-12-13 after the last run (shift these dates if step 1a merges
-later).
+2026-12-09), so the D3 trial runs from that checkout; the tracked value stays `[]`.
+
+▶ Next: the D3 trial's two remaining runs, on 2026-12-11 and 2026-12-13, and its judgement on 2026-12-13 after that
+day's run, as the status above describes. Suggested on 2026-12-09, not decided: judge it on issues opened per merged
+pull request as well as on monthly inflow, so that a change in how much merged is not read as a change in intake. Then
+step 5a's budget half, each workflow added to `doc_budgets` at its length on the day (the operator's choice on
+2026-12-09). Smaller follow-ups are step 3d's remainder above; the plan's *Status on 2026-12-09* names the steps with
+no pull request yet.
