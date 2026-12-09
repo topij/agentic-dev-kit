@@ -390,8 +390,8 @@ checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [to
 2026-12-09), so the D3 trial runs from that checkout; the tracked value stays `[]`.
 
 ▶ Next: the D3 trial's two remaining runs, on 2026-12-11 and 2026-12-13, and its judgement on 2026-12-13 after that
-day's run, as the status above describes. Suggested on 2026-12-09, not decided: judge it on issues opened per merged
-pull request as well as on monthly inflow, so that a change in how much merged is not read as a change in intake. Then
-step 5a's budget half, each workflow added to `doc_budgets` at its length on the day (the operator's choice on
-2026-12-09). Smaller follow-ups are step 3d's remainder above; the plan's *Status on 2026-12-09* names the steps with
-no pull request yet.
+day's run, as the status above describes. The operator decided on 2026-12-09 to judge it on issues opened per merged
+pull request as well as on monthly inflow, so that a change in how much merged is not read as a change in intake. Then,
+in the order the operator chose on 2026-12-09: step 5a's budget half, each workflow added to `doc_budgets` at its
+length on the day; the first tag (D5, step 6a); step 3e; and step 3d's remainder above. The plan's *Status on
+2026-12-09* names the steps with no pull request yet.

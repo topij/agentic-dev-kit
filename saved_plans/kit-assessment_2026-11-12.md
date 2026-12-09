@@ -466,8 +466,16 @@ matched to a step by its title and branch:
 
 The **Tickets:** lines were brought to what was open on 2026-12-09: #1296, #345, #1370,
 #1145, #414, #1172 and #1394 came off as completed, and #1499, #1520, #1526 and #1530
-went onto step 3d's line. On 2026-12-09 the operator chose step 5a's budget half as the
-next step, after the D3 trial is judged on 2026-12-13.
+went onto step 3d's line. On 2026-12-09 the operator chose the order that follows the
+D3 trial's judgement on 2026-12-13: step 5a's budget half, the first tag (D5, step 6a),
+step 3e, then step 3d's remainder. The trial is judged on issues opened per merged pull
+request as well as on monthly inflow.
+
+On the same day, on the operator's go-ahead, each open issue that lacked a priority
+label or an execution label was given one; each had been filed after step 1b's pass.
+`gh issue list --state open --limit 1000 --json number,labels`, read on 2026-12-09 after
+that, listed no open issue without one of `P1`, `P2` and `P3`, and none without an
+`execution:*` label.
 
 ### Step 0. The operator's decisions
 
@@ -779,7 +787,9 @@ go-ahead, ticket by ticket.
   session to this step before it proposes or files full-profile work. They do not carry
   the rulings of 2026-12-04, in the bullet *The test applied to tickets that already
   existed* below, which say how the test reads a failure seen only in
-  `topij/OpenKitchen` and an adopter the text does not name.
+  `topij/OpenKitchen` and an adopter the text does not name. On 2026-12-09 the operator
+  decided that rulings 2 and 3 there govern new work as well, and that `AGENTS.md` stays
+  as it is, because it sends a session here.
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
@@ -842,6 +852,9 @@ go-ahead, ticket by ticket.
      candidate for retirement, as #295 and #338 were.
   5. #534 and #1170 stay open and came off step 6c's ticket line.
   6. #607 moved to `cs-toolkit`'s tracker and was retired here.
+
+  On 2026-12-09 the operator decided that rulings 2 and 3 govern new work as well as
+  tickets that already existed, and confirmed the wording of ruling 4 above.
 
   Each retirement the pass made carries its reason in its closing comment on the
   tracker. The pass's working notes are local to the primary checkout and untracked
