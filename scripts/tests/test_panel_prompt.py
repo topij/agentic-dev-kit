@@ -3293,6 +3293,21 @@ def test_the_route_check_refuses_a_clone_of_the_installed_repository(repo, monke
     assert asked == []
 
 
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_COMMON_DIR"])
+def test_the_route_check_ignores_an_inherited_git_routing_variable(repo, monkeypatch, variable):
+    """#1585 review, adversarial F1: with GIT_DIR or GIT_COMMON_DIR naming the
+    installed repository, both sides of the comparison answered for it, so a clone
+    passed. The common directories are read without the caller's GIT_* variables."""
+    pp = _load()
+    clone = repo.parent / "clone"
+    _git(repo.parent, "clone", "-q", str(repo), str(clone))
+    asked = _engine_in(monkeypatch, repo)
+    monkeypatch.setenv(variable, str(repo / ".git"))
+    problem = pp._route_check(9, _revs(repo)[1], clone)
+    assert problem is not None and "is not a checkout of the repository" in problem
+    assert asked == []
+
+
 def test_the_route_check_accepts_a_linked_worktree_of_the_installed_repository(repo, monkeypatch):
     """#1573 keeps the same-repository linked worktree working: a lane or task
     worktree shares the installed checkout's Git common directory, and the engine

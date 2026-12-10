@@ -28,7 +28,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "1c5bf9ef33c431266c3e0b1fdedef26f07bbd9940056c2adf4f4b19cd61401e5"
+      "sha256": "0cab839d94b8f1ca80bbbf7ff82c6be4498096963563f884cda4af2b72bf5093"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -478,6 +478,7 @@
         "scripts/lib/triage/model.py",
         "scripts/lib/triage/recovery.py",
         "scripts/lib/triage/storage.py",
+        "scripts/panel_prompt.py",
         "scripts/pr_watch.py",
         "scripts/reconcile_sessions.sh",
         "scripts/session_cleanup.py",
@@ -713,7 +714,7 @@
     },
     "scripts/panel_prompt.py": {
       "role": "engine",
-      "sha256": "46ea49226eaa2f1d38197934976c221b76d669a132eeb5eaf02e4a0275ba68fc"
+      "sha256": "960a74d878825da1ea4fb9c8f02fc9d5ed535c647021fce2a795aff74e1f8f59"
     },
     "scripts/pr_watch.py": {
       "required_by": [
@@ -880,7 +881,7 @@
     },
     "scripts/tests/test_panel_prompt.py": {
       "role": "test",
-      "sha256": "2f67646cefca022538e82c07f1d1bd5f79c2c86537ea47234d5548674da2a6be"
+      "sha256": "c0fb7b01f441fb957ffd5b7fe34e6fde5ad1048478aae9628e0cb9ba571bd143"
     },
     "scripts/tests/test_portability.py": {
       "role": "test",

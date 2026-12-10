@@ -117,6 +117,7 @@ import sweep_scratch  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from kitconfig import get, load_config, loads, repo_root  # noqa: E402
+from subprocess_runner import run_stdout, without_git_environment  # noqa: E402
 
 REPO_ROOT = repo_root(Path(__file__).resolve())
 DOCTRINE = "docs/agentic-dev-kit/fallback-review-panel.md"
@@ -605,8 +606,16 @@ _SUBSCRIPTION_CREDENTIALS = (
 
 
 def _git_common_dir(root: Path) -> Path:
-    """The Git common directory ``root`` belongs to, resolved to an absolute path."""
-    common = Path(_git(root, "rev-parse", "--git-common-dir"))
+    """The Git common directory ``root`` belongs to, resolved to an absolute path.
+
+    Git runs without the caller's ``GIT_*`` variables: an inherited ``GIT_DIR`` or
+    ``GIT_COMMON_DIR`` would answer for the repository it names, not for ``root``,
+    and both sides of the comparison in ``_route_check`` would then agree whatever
+    ``--root`` named (#1585 review, adversarial F1).
+    """
+    out = run_stdout(["git", "rev-parse", "--git-common-dir"], cwd=root, timeout=30,
+                     env=without_git_environment())
+    common = Path(out.strip())
     return (common if common.is_absolute() else root / common).resolve()
 
 

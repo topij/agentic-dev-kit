@@ -910,8 +910,8 @@ engine knows which runtime is calling it. Nor can a definition authenticate its
 prompt. It relaxes its stop on text naming the route. The check at prompt
 assembly is what the engine does to keep a non-qualifying pull request off the
 route. It binds to the commit the prompt renders: the forge must report `--head`
-as that pull request's head, so a qualifying number cannot carry another commit,
-from this repository or from another one named by `--root`, onto the route. A
+as that pull request's head, so a qualifying number cannot carry another commit
+onto the route, and `--root` must name the repository whose engine runs the check. A
 cockpit that writes a route prompt by hand skips the check. When it records the
 receipt with `--route subscription`, `--record-review` and every poll catch it,
 after the lens has run. When it records without the flag, nothing does: the
@@ -923,9 +923,10 @@ receipt then claims a boundary that did not hold, which is the limit stated in
 to render a prompt for a pull request that does not qualify, for a `--head` the
 forge does not report as that pull request's head, or for one given without
 `--pr`. It also refuses a `--root` outside the repository whose engine runs the
-check, because that engine reads the pull request and the operator logins in its
-own repository (`#1573`). A linked worktree of that repository, such as a task or
-lane worktree, qualifies, and a clone does not. It resolves `--head` once, so the
+check, because that engine reads the pull request and the committed operator logins
+in its own repository, and the local overlay in its own checkout (`#1573`). A linked
+worktree of that repository, such as a task worktree or a `dev_session.sh` lane,
+qualifies, and a clone, including an isolated lane's, does not. It resolves `--head` once, so the
 commit the check qualified is the one the prompt renders. `pr_watch.py <PR> --json --no-persist` reports the same verdict as
 `subscription_route`. `--record-review` checks again after the lenses have run.
 Assemble each prompt with `panel_prompt.py --route subscription --pr <N>`,
