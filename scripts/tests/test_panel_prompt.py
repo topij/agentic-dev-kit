@@ -3172,7 +3172,7 @@ def test_the_route_reaches_the_rendered_lens_and_verifier_prompts(repo, tmp_path
     told, so a CLI that dropped `--route` before rendering fails here (#1566 panel,
     correctness F1)."""
     pp = _load()
-    monkeypatch.setattr(pp, "_route_check", lambda pr, head: None)
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head, root: None)
     report = _report(tmp_path, "adversarial", "F1: scripts/x.py:3 dead guard (ran pytest, exit 1)\n")
     for flags in (["--lens", "adversarial", "--branch", "b"],
                   ["--verifier", "--lens-report", f"adversarial={report}"]):
@@ -3191,8 +3191,8 @@ def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypa
     pp = _load()
     seen: list[tuple[int, str]] = []
 
-    def refuse(pr, head):
-        seen.append((pr, head))
+    def refuse(pr, head, root):
+        seen.append((pr, head, root))
         return "the PR's head is in someone/fork, not this repository"
 
     monkeypatch.setattr(pp, "_route_check", refuse)
@@ -3205,7 +3205,7 @@ def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypa
     assert "someone/fork" in captured.err
     # The check is asked about the resolved commit the prompt would render
     # (#1566, CodeRabbit), not the pull request number alone.
-    assert seen == [(9, _revs(repo)[1])]
+    assert seen == [(9, _revs(repo)[1], repo.resolve())]
 
 
 def test_a_route_prompt_resolves_a_head_ref_before_the_check(repo, monkeypatch, capsys):
@@ -3213,7 +3213,7 @@ def test_a_route_prompt_resolves_a_head_ref_before_the_check(repo, monkeypatch, 
     forge comparison is between two full shas."""
     pp = _load()
     seen: list[str] = []
-    monkeypatch.setattr(pp, "_route_check", lambda pr, head: seen.append(head) or "stop")
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head, root: seen.append(head) or "stop")
     base, head = _revs(repo)
     args = ["--root", str(repo), "--head", "HEAD", "--base", base, "--lens", "adversarial",
             "--branch", "b", "--pr", "9", "--route", "subscription"]
@@ -3224,7 +3224,7 @@ def test_a_route_prompt_resolves_a_head_ref_before_the_check(repo, monkeypatch, 
 
 def test_a_route_prompt_needs_the_pr(repo, monkeypatch, capsys):
     pp = _load()
-    monkeypatch.setattr(pp, "_route_check", lambda pr, head: None)
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head, root: None)
     args = _route_args(repo, "--lens", "adversarial", "--branch", "b", "--route", "subscription")
     assert pp.main(args) == 2
     assert "--route subscription needs --pr" in capsys.readouterr().err
@@ -3233,7 +3233,7 @@ def test_a_route_prompt_needs_the_pr(repo, monkeypatch, capsys):
 def test_an_unrunnable_route_check_refuses(monkeypatch):
     pp = _load()
     monkeypatch.setitem(sys.modules, "pr_watch", None)
-    assert "could not run" in pp._route_check(9, "a" * 40)
+    assert "could not run" in pp._route_check(9, "a" * 40, Path(pp.REPO_ROOT))
 
 
 @pytest.mark.parametrize("verdict", [None, "the author is not an operator login"])
@@ -3248,10 +3248,91 @@ def test_the_route_check_returns_the_engines_verdict(monkeypatch, verdict):
         return verdict
 
     monkeypatch.setitem(
-        sys.modules, "pr_watch", types.SimpleNamespace(check_subscription_route=check)
+        sys.modules, "pr_watch",
+        types.SimpleNamespace(check_subscription_route=check, REPO_ROOT=pp.REPO_ROOT),
     )
-    assert pp._route_check(9, "b" * 40) == verdict
+    assert pp._route_check(9, "b" * 40, Path(pp.REPO_ROOT)) == verdict
     assert asked == [(9, "b" * 40)]
+
+
+def _engine_in(monkeypatch, installed: Path, verdict: str | None = None) -> list:
+    """Stand in a ``pr_watch`` whose ``REPO_ROOT`` is ``installed``; return its calls."""
+    asked: list = []
+
+    def check(pr, head=None):
+        asked.append((pr, head))
+        return verdict
+
+    monkeypatch.setitem(
+        sys.modules, "pr_watch",
+        types.SimpleNamespace(check_subscription_route=check, REPO_ROOT=installed),
+    )
+    return asked
+
+
+def test_the_route_check_refuses_a_root_outside_the_installed_repository(repo, monkeypatch):
+    """#1573 item 1: the engine reads the pull request and the operator logins in
+    its own repository, so a --root naming another one is refused before the
+    engine is asked, not judged by the installed repository's facts."""
+    pp = _load()
+    asked = _engine_in(monkeypatch, Path(pp.REPO_ROOT))
+    problem = pp._route_check(9, _revs(repo)[1], repo)
+    assert problem is not None and "is not a checkout of the repository" in problem
+    assert asked == []
+
+
+def test_the_route_check_refuses_a_clone_of_the_installed_repository(repo, monkeypatch):
+    """A clone holds the same commits but is its own repository with its own
+    configuration: one Git common directory is the test, not shared history."""
+    pp = _load()
+    clone = repo.parent / "clone"
+    _git(repo.parent, "clone", "-q", str(repo), str(clone))
+    asked = _engine_in(monkeypatch, repo)
+    problem = pp._route_check(9, _revs(repo)[1], clone)
+    assert problem is not None and "is not a checkout of the repository" in problem
+    assert asked == []
+
+
+def test_the_route_check_accepts_a_linked_worktree_of_the_installed_repository(repo, monkeypatch):
+    """#1573 keeps the same-repository linked worktree working: a lane or task
+    worktree shares the installed checkout's Git common directory, and the engine
+    is asked as before. The installed checkout itself qualifies too."""
+    pp = _load()
+    head = _revs(repo)[1]
+    linked = repo.parent / "linked"
+    _git(repo, "worktree", "add", "-q", "--detach", str(linked), head)
+    asked = _engine_in(monkeypatch, repo, verdict="the engine's verdict")
+    assert pp._route_check(9, head, linked) == "the engine's verdict"
+    assert pp._route_check(9, head, repo) == "the engine's verdict"
+    assert asked == [(9, head), (9, head)]
+
+
+def test_a_route_prompt_resolves_its_head_once(repo, monkeypatch, capsys):
+    """#1573 item 2: the commit the route check qualified is the one the scratch
+    check and the prompt use. A ref that moves between two resolutions would
+    otherwise render a commit the check never saw; here the second resolution
+    would name the base, so a second call fails the scratch check and the run."""
+    pp = _load()
+    base, head = _revs(repo)
+    checked: list[str] = []
+    monkeypatch.setattr(pp, "_route_check", lambda pr, h, root: checked.append(h) or None)
+    real = pp._require_commit
+    calls: list[str] = []
+
+    def moving(root, rev):
+        if rev != "HEAD":
+            return real(root, rev)
+        calls.append(rev)
+        return head if len(calls) == 1 else base
+
+    monkeypatch.setattr(pp, "_require_commit", moving)
+    tree = _detached_tree(repo, repo.parent, head)
+    args = ["--root", str(repo), "--head", "HEAD", "--base", base, "--scratch", tree,
+            "--lens", "adversarial", "--branch", "b", "--pr", "9", "--route", "subscription"]
+    assert pp.main(args) == 0, capsys.readouterr().err
+    assert calls == ["HEAD"]
+    assert checked == [head]
+    assert head in capsys.readouterr().out
 
 
 def test_the_route_is_refused_with_launch(capsys):

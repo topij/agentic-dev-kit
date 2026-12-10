@@ -922,7 +922,11 @@ receipt then claims a boundary that did not hold, which is the limit stated in
 `panel_prompt.py --route subscription --pr <N>` applies the same check and refuses
 to render a prompt for a pull request that does not qualify, for a `--head` the
 forge does not report as that pull request's head, or for one given without
-`--pr`. `pr_watch.py <PR> --json --no-persist` reports the same verdict as
+`--pr`. It also refuses a `--root` outside the repository whose engine runs the
+check, because that engine reads the pull request and the operator logins in its
+own repository (`#1573`). A linked worktree of that repository, such as a task or
+lane worktree, qualifies, and a clone does not. It resolves `--head` once, so the
+commit the check qualified is the one the prompt renders. `pr_watch.py <PR> --json --no-persist` reports the same verdict as
 `subscription_route`. `--record-review` checks again after the lenses have run.
 Assemble each prompt with `panel_prompt.py --route subscription --pr <N>`,
 and never with `--launch`, which `--route` refuses. Launch each lens as the agent

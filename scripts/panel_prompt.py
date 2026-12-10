@@ -604,12 +604,27 @@ _SUBSCRIPTION_CREDENTIALS = (
 )
 
 
-def _route_check(pr: int, head: str) -> str | None:
+def _git_common_dir(root: Path) -> Path:
+    """The Git common directory ``root`` belongs to, resolved to an absolute path."""
+    common = Path(_git(root, "rev-parse", "--git-common-dir"))
+    return (common if common.is_absolute() else root / common).resolve()
+
+
+def _route_check(pr: int, head: str, root: Path) -> str | None:
     """``pr_watch.check_subscription_route`` for ``pr`` at ``head``, from this installation.
 
     The engine beside this one decides who qualifies (the base's config, the
     overlay, the forge's author facts), so the gate at prompt assembly and the
     one at ``--record-review`` are the same predicate. Every failure refuses.
+
+    That engine reads every one of those facts in its own repository: ``gh`` and
+    ``git show`` run with ``cwd`` set to its ``REPO_ROOT``. So ``root``, the
+    repository ``--root`` names for review, must be that same repository, or the
+    installed repository's logins and pull request would decide the route for
+    another repository's review (#1573). "Same" is one Git common directory, judged
+    by filesystem identity: a linked worktree of the installed repository shares it
+    and qualifies, and so does the installed checkout itself. Any other repository,
+    including a clone of this one, is refused rather than judged.
     """
     try:
         engine_dir = str(Path(__file__).resolve().parent)
@@ -617,6 +632,14 @@ def _route_check(pr: int, head: str) -> str | None:
             sys.path.insert(0, engine_dir)
         import pr_watch  # noqa: PLC0415
 
+        installed = Path(pr_watch.REPO_ROOT)
+        if not os.path.samefile(_git_common_dir(root), _git_common_dir(installed)):
+            return (
+                f"--root {root} is not a checkout of the repository the route check reads "
+                f"({installed}): the check would judge that repository's pull request and "
+                "operator logins, not this one's. Run the panel engine installed in the "
+                "repository under review"
+            )
         return pr_watch.check_subscription_route(pr, head=head)
     except Exception as exc:  # noqa: BLE001 — an unreadable check never qualifies
         return f"the route check could not run: {exc}"
@@ -1300,6 +1323,10 @@ def build(
     # The subscription route (#1534) is checked HERE, before any prompt exists for
     # a lens to run with the operator's credentials; `--record-review` checking
     # afterwards is too late to stop the exposure (#1566 panel, adversarial F1).
+    # The commit it qualifies is the one the scratch check and the prompt use:
+    # `--head` is resolved once, so a moving ref (`HEAD` while something commits)
+    # cannot render a commit the check never saw (#1573).
+    route_head: str | None = None
     if getattr(args, "route", None) is not None:
         if args.pr is None:
             raise PromptError("--route subscription needs --pr: the route is checked "
@@ -1309,7 +1336,8 @@ def build(
                               "--agent-definition)")
         # The route binds to the commit the lens will read: the forge must report
         # it as this pull request's head (#1566, CodeRabbit).
-        problem = _route_check(args.pr, _require_commit(root, args.head))
+        route_head = _require_commit(root, args.head)
+        problem = _route_check(args.pr, route_head, root)
         if problem:
             raise PromptError(f"--route subscription is refused for PR #{args.pr}: {problem}. "
                               "Review it inside a credential-free boundary instead")
@@ -1414,7 +1442,7 @@ def build(
     else:
         roster = _lens_roster(rules_config, args.lens)
 
-    head = _require_commit(root, args.head)
+    head = route_head if route_head is not None else _require_commit(root, args.head)
     last = None
     if o_last is not None:
         last = _require_commit(root, o_last)
