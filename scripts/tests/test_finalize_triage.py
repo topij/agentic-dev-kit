@@ -1837,7 +1837,13 @@ def test_recover_retires_a_completed_state_whose_frozen_artifact_is_missing(
     assert Path(plan["action_core"]["quarantine_path"]).read_bytes() == raw
     restarted = run("new", context="interactive", request={}, start=root)
     assert restarted["detail"] == "verified recovery receipt replaced by reserved new state"
-    assert loads_exact(state_path.read_bytes())["phase"] == "reserved"
+    state = loads_exact(state_path.read_bytes())
+    assert state["phase"] == "reserved"
+    # #1575: the restart reports the draft as an ordinary `new` does.
+    frozen_index = state["frozen_snapshot"]["content"]["candidate_index"]
+    assert frozen_index
+    assert restarted["candidate_index"] == frozen_index
+    assert restarted["resume_action"] == "resume with analysis bound to the frozen candidate index"
 
 
 @pytest.mark.evidence

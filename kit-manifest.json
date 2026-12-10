@@ -632,7 +632,7 @@
         "scripts/triage_friction_log.py"
       ],
       "role": "engine",
-      "sha256": "2034653ed3bbc7c93c5a32f396a5ebc27203751bea2bfa38d32bfe2916bc374e"
+      "sha256": "37f7261f809aaf70221dc4a1039e069db18832fd52766de0ba54bb8160efba0d"
     },
     "scripts/lib/triage/finalize.py": {
       "required_by": [
@@ -824,7 +824,7 @@
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
-      "sha256": "6110cb2b594184876844806716693c7fe5a5992d1280f2888fcec0b3addd9f87"
+      "sha256": "5a4a848f0fb49952d664b5b7c4dffabb0d3d4e5240da162fd752ac8438eac33f"
     },
     "scripts/tests/test_init_sh.py": {
       "role": "test",
