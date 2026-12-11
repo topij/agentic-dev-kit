@@ -184,6 +184,13 @@ def _active_resume_action(state: dict[str, Any]) -> str:
     return "resume"
 
 
+def _draft_resume_action(state: dict[str, Any]) -> str:
+    """The `resume_action` for the result of a run that just wrote a new draft."""
+    if state["phase"] == "reserved":
+        return "resume with analysis bound to the frozen candidate index"
+    return "rerun with the exact pending approval or provider action"
+
+
 def _pr_result_fields(state: dict[str, Any]) -> dict[str, str | None]:
     url = None
     observed = None
@@ -2333,7 +2340,7 @@ def run(
                 state, state_digest, report_path, frozen_path, candidates, terminal = _new_draft(settings, store, lease, capabilities, request, context=context, notification=notification)
                 _write_report(report_path, state, capabilities, terminal or "operator-held")
                 lease.release()
-                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action="resume with analysis bound to the frozen candidate index" if state["phase"] == "reserved" else "rerun with the exact pending approval or provider action", detail="durable triage state retained", identifiers=state.get("verified_tracker_identifiers"), candidate_index=state["frozen_snapshot"]["content"]["candidate_index"], waiting_on=session_waiting_on(state))
+                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action=_draft_resume_action(state), detail="durable triage state retained", identifiers=state.get("verified_tracker_identifiers"), candidate_index=state["frozen_snapshot"]["content"]["candidate_index"], waiting_on=session_waiting_on(state))
             gate_only_state = _gate_only_state_value(store, state_raw)
             if gate_only_state is not None:
                 bundle = _prepared_gate_only_bundle(store, gate_only_state, own_gate_raw=lease.verify())
@@ -2361,7 +2368,7 @@ def run(
                 )
                 _write_report(report_path, state, capabilities, terminal or "operator-held")
                 lease.release()
-                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action="rerun with the exact pending approval or provider action", detail="verified recovery receipt replaced by reserved new state", identifiers=state.get("verified_tracker_identifiers"), waiting_on=session_waiting_on(state))
+                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action=_draft_resume_action(state), detail="verified recovery receipt replaced by reserved new state", identifiers=state.get("verified_tracker_identifiers"), candidate_index=state["frozen_snapshot"]["content"]["candidate_index"], waiting_on=session_waiting_on(state))
             if entry == "recover":
                 captured = capture_state_present(store, settings, require_terminated=False, publish=False)
                 # A valid state stuck on a sweep pull request whose watch can no
@@ -2534,7 +2541,7 @@ def run(
                     raise TriageError(f"{retired}; the new draft did not start, so the next run starts fresh: {exc}", outcome=exc.outcome, code=exc.code) from exc
                 _write_report(report_path, state, capabilities, terminal or "operator-held")
                 lease.release()
-                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action="resume with analysis bound to the frozen candidate index" if state["phase"] == "reserved" else "rerun with the exact pending approval or provider action", detail=f"{retired}; durable triage state retained", identifiers=state.get("verified_tracker_identifiers"), candidate_index=state["frozen_snapshot"]["content"]["candidate_index"], waiting_on=session_waiting_on(state))
+                return _result(capabilities, terminal or "operator-held", mode=mode, engine_mode=settings.engine_mode, report=str(report_path), frozen=str(frozen_path), resume_action=_draft_resume_action(state), detail=f"{retired}; durable triage state retained", identifiers=state.get("verified_tracker_identifiers"), candidate_index=state["frozen_snapshot"]["content"]["candidate_index"], waiting_on=session_waiting_on(state))
             if entry == "new":
                 lease.release()
                 return _result(
