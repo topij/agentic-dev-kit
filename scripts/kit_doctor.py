@@ -3034,7 +3034,8 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
 
     It accepts an absolute `worker_launcher.claude`, or an empty one with a
     `host_sandbox` on macOS whose `claude_version` is set, whose `read_paths` and
-    `command_dirs` are absolute (each command directory under a read path), whose
+    `command_dirs` are absolute and resolvable (each command directory under a
+    read path), whose
     `control_root` is an absolute `scratch.roots` entry using only the `{uid}`
     and `{repo_slug}` placeholders, and whose `max_control_path_bytes` is a
     positive integer. Those are a subset of what `panel_prompt.py --launch`
@@ -3042,12 +3043,16 @@ def inspect_lens_boundary(config: dict, platform: str = sys.platform) -> str | N
     that only checked the keys were present stayed silent for common mistakes
     (the #1562 lens review). The launch's other refusals stay with the launch
     and are deliberately not mirrored here, since a copy of inline guards drifts.
-    They include, for example, the control path's length, tool paths containing
-    the home directory or the checkouts, the running client against the pin, the
-    executable, `ANTHROPIC_API_KEY`, the review root's own validation (an
-    unnormalised `control_root` such as `/a//b`) and where the round is placed.
-    So a None here says these checks pass, not that a launch will. Advisory, as
-    the lens definitions are.
+    This list of them is partial: the `--trusted-source` attestation the
+    host_sandbox route needs; a configured launcher's existence, executable bit
+    and place outside the candidate checkout and review round; the control path's
+    length; tool paths containing the home directory or the checkouts; the
+    running client against the pin; the Claude executable; `ANTHROPIC_API_KEY`;
+    where the round is placed, including outside the macOS user temporary
+    directory; and `sweep_scratch._round_root`'s validation of the control root
+    (an unnormalised `control_root` such as `/a//b`, a system temp directory, a
+    path inside a registered worktree). So a None here says these checks pass, not
+    that a launch will. Advisory, as the lens definitions are.
 
     When `review.fallback_panel.subscription_route.operator_logins` names logins,
     the message says the panel stays available for those logins' own pull
@@ -3122,9 +3127,15 @@ def _host_sandbox_problem(config: dict, sandbox: object, platform: str) -> str |
     if (not isinstance(command_dirs, list) or not command_dirs
             or any(not isinstance(p, str) or not Path(p).is_absolute() for p in command_dirs)):
         return f"host_sandbox.command_dirs is {command_dirs!r}, not a list of absolute paths"
-    for directory in command_dirs:
-        if not any(Path(directory).resolve().is_relative_to(Path(tool).resolve())
-                   for tool in read_paths):
+    resolved: dict[str, list[Path]] = {"read_paths": [], "command_dirs": []}
+    for key, values in (("read_paths", read_paths), ("command_dirs", command_dirs)):
+        for value in values:
+            try:
+                resolved[key].append(Path(value).resolve())
+            except (OSError, RuntimeError, ValueError) as exc:  # e.g. an embedded NUL
+                return f"host_sandbox.{key} entry {value!r} cannot be resolved ({exc})"
+    for directory, path in zip(command_dirs, resolved["command_dirs"], strict=True):
+        if not any(path.is_relative_to(tool) for tool in resolved["read_paths"]):
             return f"host_sandbox.command_dirs entry {directory!r} is not under read_paths"
     control_root = sandbox.get("control_root")
     roots = get(config, "scratch.roots", [])
@@ -3134,7 +3145,7 @@ def _host_sandbox_problem(config: dict, sandbox: object, platform: str) -> str |
     try:
         fields = list(string.Formatter().parse(control_root))
     except ValueError:
-        fields = [("", "{", None, None)]
+        return f"host_sandbox.control_root {control_root!r} has a malformed placeholder"
     if any(name is not None and (name not in ("uid", "repo_slug") or spec or conversion)
            for _literal, name, spec, conversion in fields):
         return (f"host_sandbox.control_root {control_root!r} uses a placeholder other "

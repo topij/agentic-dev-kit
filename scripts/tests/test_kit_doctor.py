@@ -8832,6 +8832,11 @@ def _host(**overrides):
     (_host(command_dirs=[]), "host_sandbox.command_dirs is []"),
     (_host(command_dirs=["bin"]), "host_sandbox.command_dirs is ['bin']"),
     (_host(command_dirs=["/opt/bin"]), "command_dirs entry '/opt/bin' is not under read_paths"),
+    # An embedded NUL made `resolve()` raise and took the whole doctor run down (#1567).
+    (_host(command_dirs=["/usr/b\x00in"]),
+     "host_sandbox.command_dirs entry '/usr/b\\x00in' cannot be resolved"),
+    (_host(read_paths=["/usr", "/o\x00pt"]),
+     "host_sandbox.read_paths entry '/o\\x00pt' cannot be resolved"),
     (_host(control_root="/elsewhere"), "control_root '/elsewhere' is not a scratch.roots entry"),
     (_host(control_root=None), "control_root None is not a scratch.roots entry"),
     (_host(max_control_path_bytes=0), "max_control_path_bytes is 0"),
@@ -8853,7 +8858,8 @@ def test_a_panel_without_a_credential_free_boundary_is_named(panel, reason):
     ("rel/{uid}", "'rel/{uid}' is not an absolute path"),
     ("/x/{bogus}", "'/x/{bogus}' uses a placeholder other than {uid} and {repo_slug}"),
     ("/x/{uid!r}", "uses a placeholder other than"),
-    ("/x/{uid", "uses a placeholder other than"),
+    ("/x/{uid", "'/x/{uid' has a malformed placeholder"),
+    ("/x/uid}", "'/x/uid}' has a malformed placeholder"),
     # A format spec on an allowed name is refused too (#1562's last lens pass).
     ("/x/{uid:d}", "'/x/{uid:d}' uses a placeholder other than {uid} and {repo_slug}"),
 ])

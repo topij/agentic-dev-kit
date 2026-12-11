@@ -704,8 +704,9 @@ except (OSError, ValueError) as exc:
 PYREFRESH
 cp "${KIT:?KIT is not set — re-run the kit block in Step 0}/init.sh" "${REPO:?REPO is not set — re-run Step 0}/init.sh" || exit 1
 chmod +x "${REPO:?REPO is not set — re-run Step 0}/init.sh" || exit 1
-mkdir -p "${REPO:?REPO is not set — re-run Step 0}/docs/templates" || exit 1
 for _tmpl in "$@"; do
+  # Made here so that copying nothing leaves no empty directory behind.
+  mkdir -p "${REPO:?REPO is not set — re-run Step 0}/docs/templates" || exit 1
   cp "$_tmpl" "${REPO:?REPO is not set — re-run Step 0}/docs/templates/$(basename "$_tmpl")" || exit 1
 done
 "${REPO:?REPO is not set — re-run Step 0}/init.sh" --no-clobber || exit 1

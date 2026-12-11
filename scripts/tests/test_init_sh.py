@@ -5957,6 +5957,33 @@ def test_step_2_treats_a_partial_record_as_partial_not_broken(tmp_path: Path) ->
 
 
 @pytest.mark.kit_repo_only("docs/agentic-dev-kit/workflows/upgrade.md")
+def test_step_2_leaves_no_templates_directory_when_every_template_is_declined(
+    tmp_path: Path,
+) -> None:
+    """#1567: git does not track an empty `docs/templates/`, so CI never saw it,
+    but its presence makes `kit_repo_only("docs/templates")` tests run, and fail,
+    in an adopter's installed suite."""
+    repo = tmp_path / "adopter"
+    repo.mkdir()
+    src = _fake_kit_templates(tmp_path)
+    (repo / "kit-manifest.json").write_text(
+        json.dumps(
+            {
+                "kit_commit": "deadbeef",
+                "files": {},
+                "not_installed": sorted(f"docs/templates/{p.name}" for p in src.iterdir()),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    _run_template_copy(repo, src)
+
+    assert (repo / "INIT_SH_RAN").exists()  # the block ran to its end
+    assert not (repo / "docs" / "templates").exists()
+
+
+@pytest.mark.kit_repo_only("docs/agentic-dev-kit/workflows/upgrade.md")
 def test_step_2_runs_init_sh_when_the_gate_is_satisfied(tmp_path: Path) -> None:
     """The positive control for the refusal tests above.
 
