@@ -160,7 +160,7 @@ settled by the rules above.
   [`ticket-execution-environment.md`](docs/agentic-dev-kit/ticket-execution-environment.md);
   `session-start` uses it to choose work compatible with its current environment.
 - **New full-profile work needs a failure observed in this repository or in
-  `in-parallel-oy/cs-toolkit`.** That covers a feature, added hardening and
+  `in-parallel-oy/cs-toolkit`, or one that step 8's rulings count as such.** That covers a feature, added hardening and
   adopter-proofing; the full profile serves only those repositories. Without one, do not
   start or file the work: name what is missing and ask the operator. It does not change
   how a review finding is handled. The decision, and what it drops, freezes and keeps,
