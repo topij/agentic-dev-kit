@@ -528,7 +528,8 @@ that wrote this document, taking the recommendation given for each, except D4: i
     or it may have been cut short.
   - **Windows:** the trial, 2026-11-13 to 2026-12-13 (31 days, both ends counted),
     against the 30 days before it, 2026-10-14 to 2026-11-12, chosen because it is
-    adjacent. A ratio per merged pull request does not depend on a window's length.
+    adjacent. The ratios are compared as read, with no correction for the windows'
+    lengths.
     October, the month M3 reports, is given beside it.
   - **Third input:** what each run's `recorded` search found: the LOWs recorded on two
     or more pull requests, and the record route used where the rule excludes it.
@@ -536,7 +537,8 @@ that wrote this document, taking the recommendation given for each, except D4: i
     the trial.
 
   The trial window is read on 2026-12-13, after that day's run; a reading taken
-  earlier is not the result.
+  earlier is not the result. The result states the read's UTC time, because a read
+  before 2026-12-13T23:59:59Z counts that day only up to it.
 - **D4. Whether the full profile is meant for repositories other than the author's:
   no, decided on 2026-11-25.** The full profile is for this repository and
   `in-parallel-oy/cs-toolkit`, on Claude Code and Codex. The operator's other
