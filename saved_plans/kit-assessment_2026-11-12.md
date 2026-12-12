@@ -521,13 +521,15 @@ that wrote this document, taking the recommendation given for each, except D4: i
   issues opened per merged pull request, and decided how it is counted (#1584):
   - **Numerator:** issues created in the window, from
     `gh issue list --state all --limit 2000 --json number,createdAt`, counted by the
-    date in `createdAt`.
+    UTC date `createdAt` carries.
   - **Denominator:** pull requests merged in the window, from
     `gh pr list --state merged --limit 2000 --json number,mergedAt`, counted by the
-    date in `mergedAt`.
-  - **Windows:** the trial, 2026-11-13 to 2026-12-13, against the 30 days before it,
-    2026-10-14 to 2026-11-12, which is adjacent and the same length. October, the month
-    M3 reports, is given beside it.
+    UTC date `mergedAt` carries. Each read must return fewer rows than its `--limit`,
+    or it may have been cut short.
+  - **Windows:** the trial, 2026-11-13 to 2026-12-13 (31 days, both ends counted),
+    against the 30 days before it, 2026-10-14 to 2026-11-12, chosen because it is
+    adjacent. A ratio per merged pull request does not depend on a window's length.
+    October, the month M3 reports, is given beside it.
   - **Third input:** what each run's `recorded` search found: the LOWs recorded on two
     or more pull requests, and the record route used where the rule excludes it.
     Neither ratio isolates D3, because D4 and step 8's test also changed intake during
