@@ -518,7 +518,27 @@ that wrote this document, taking the recommendation given for each, except D4: i
   `fallback-review-panel.md`, so it is a change to that shared document in its own pull
   request (step 1a). The trial runs for a month from the day that merges and is judged
   against the monthly inflow in M3. On 2026-12-09 the operator added a second measure,
-  issues opened per merged pull request.
+  issues opened per merged pull request, and decided how it is counted (#1584):
+  - **Numerator:** issues created in the window, from
+    `gh issue list --state all --limit 2000 --json number,createdAt`, counted by the
+    UTC date `createdAt` carries.
+  - **Denominator:** pull requests merged in the window, from
+    `gh pr list --state merged --limit 2000 --json number,mergedAt`, counted by the
+    UTC date `mergedAt` carries. Each read must return fewer rows than its `--limit`,
+    or it may have been cut short.
+  - **Windows:** the trial, 2026-11-13 to 2026-12-13, against the 30 days before it,
+    2026-10-14 to 2026-11-12, chosen because it is adjacent. The ratios are compared
+    as read, with no correction for the windows' lengths. October, the month M3
+    reports, is given beside the trial and baseline ratios.
+  - **Third input:** what each run's `recorded` search found: the LOWs recorded on two
+    or more pull requests, and the record route used where the rule excludes it.
+    Neither ratio isolates D3, because D4 and step 8's test also changed intake during
+    the trial.
+
+  The trial window is read on 2026-12-13, after that day's run; a reading taken
+  earlier is not the result. Both reads count only items stamped before one cutoff,
+  the UTC time the first of the two reads started, and the result states that cutoff:
+  a read taken during 2026-12-13 counts that day only up to the cutoff.
 - **D4. Whether the full profile is meant for repositories other than the author's:
   no, decided on 2026-11-25.** The full profile is for this repository and
   `in-parallel-oy/cs-toolkit`, on Claude Code and Codex. The operator's other
@@ -790,8 +810,9 @@ go-ahead, ticket by ticket.
   existed* below, which say how the test reads a failure seen only in
   `topij/OpenKitchen` and an adopter the text does not name. On 2026-12-09 the operator
   decided that ruling 3 and the first sentence of ruling 2 there govern new work as
-  well, so a session applies a wider test than the one `AGENTS.md` states. By the same
-  decision `AGENTS.md` stays as it is, because it sends a session here.
+  well. The same day the operator decided that `AGENTS.md` says so with a pointer
+  clause, a failure "that step 8's rulings count as such", and not with the rulings'
+  text (#1584).
 - **Dropped:** steps 6b and 6c.
 - **Not frozen: the lane stack.** `launch_lane.py`, `dev_session.sh`,
   `reconcile_sessions.sh` and `isolated_lane.py`. An earlier draft of this step froze
