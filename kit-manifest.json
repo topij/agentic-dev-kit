@@ -881,7 +881,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "9b2a12d61432472bf9eff839d4dd0890c8190aa28e5ea8b6aac2cf535e0add27"
+      "sha256": "3bc8c2d6523b448da61cd395cbfbc653a337549a908ff02e57047ea3bc77b940"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",

@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from _repo_layout import engine_dir
 
 sys.path.insert(0, str(engine_dir(Path(__file__)) / "lib"))
