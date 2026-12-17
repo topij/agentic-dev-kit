@@ -215,11 +215,12 @@ PREFLIGHT_TIMEOUT = 60
 #
 # "Settled" is `_settled`: the leader has exited and no live member is left, as an
 # observer that answered says. A group that cannot be observed is never settled, so
-# its leader stays unreaped and it stays registered; an interrupt's or failure's
-# stop then names it. A run that completes is not followed by a stop: the row's
-# `error` is what records such a group.
+# its leader stays unreaped and it stays registered for the run's stop, which reaps
+# it if it can be observed by then and otherwise names it. Every run that may have
+# started a client ends with that stop: interrupted, failed or completed (#1530).
+# After a completed run, the row's `error` still records such a group.
 # A group registered but never claimed (the worker failed between registration and
-# its `try`, or the stop took it first) is the interrupt's or failure's stop to finish.
+# its `try`, or the stop took it first) is the run's stop to finish too.
 _LIVE_GROUPS: dict[int, _Held] = {}
 _LIVE_LOCK = threading.Lock()
 
@@ -481,8 +482,8 @@ def run_child(
             returncode = process.returncode
             if returncode is None and error is None:
                 # Its group could not be shown settled, after an exit or a timeout's
-                # stop, so its leader is held unreaped for an interrupt's or failure's
-                # stop and has no exit status. The row names the group.
+                # stop, so its leader is held unreaped for the run's stop and has no
+                # exit status. The row names the group.
                 timed = f"timed out after {timeout}s, and " if timed_out else ""
                 error = f"{timed}the client's process group {process.pid} could not be shown stopped"
     stderr_lines = [line for line in _read_text(stderr_path).splitlines() if line.strip()]
@@ -562,20 +563,24 @@ def _settled(group: int) -> bool:
 
 
 def _reap_if_settled(group: int) -> None:
-    """Under `_LIVE_LOCK`: reap a registered leader, once its group is settled.
+    """Under `_LIVE_LOCK`: reap a registered leader, once its group is settled."""
+    if group in _LIVE_GROUPS and _settled(group):
+        _reap(group)
+
+
+def _reap(group: int) -> None:
+    """Under `_LIVE_LOCK`: reap the leader of a registered group the caller found settled.
 
     It leaves the registry first, so nothing signals its id after the reap frees it.
     """
-    held = _LIVE_GROUPS.get(group)
-    if held is not None and _settled(group):
-        del _LIVE_GROUPS[group]
-        held.process.wait()
+    _LIVE_GROUPS.pop(group).process.wait()
 
 
 def stop_live_children(grace: float = 5) -> list[int]:
     """Stop every client group still running: SIGTERM, a short grace, then SIGKILL.
 
-    Called when the run is interrupted or fails. A client launched from a worker
+    Called when the run is interrupted, fails or completes; with nothing registered
+    it returns at once. A client launched from a worker
     thread is not reached by the main thread's exception, so the registry is how
     the main thread finds it; once this has begun, no worker starts or claims
     another. Each signal is sent under the lock, to a group still registered, so its
@@ -607,12 +612,16 @@ def stop_live_children(grace: float = 5) -> list[int]:
     # What outlived SIGKILL as well, for the caller to name rather than to claim
     # stopped. An unclaimed group that settled after the last poll is reaped here, not
     # left registered; a group its worker still holds but that has settled is not
-    # named: its worker reaps it.
+    # named: its worker reaps it. One reading of `_settled` decides both: with two, an
+    # unclaimed group that settled between them would be neither reaped nor named.
+    survivors = []
     with _LIVE_LOCK:
         for group, held in sorted(_LIVE_GROUPS.items()):
-            if not held.claimed:
-                _reap_if_settled(group)
-        return [group for group in sorted(_LIVE_GROUPS) if not _settled(group)]
+            if not _settled(group):
+                survivors.append(group)
+            elif not held.claimed:
+                _reap(group)
+    return survivors
 
 
 def _interrupt(signum: int, _frame: Any) -> None:
@@ -2476,6 +2485,12 @@ def main(argv: list[str] | None = None) -> int:
         revision = resolve_revision(kit_root, args.revision)
         harness = verify_harness(kit_root, revision)
         record = run(args, kit_root, revision, harness, started_at, raw_argv)
+        # The record is published and decides the exit status; this reaps what a row's
+        # worker had to leave registered, and speaks only of what it could not stop.
+        _INTERRUPTED = True  # first, before any call: no signal may cut the stop short
+        survivors = stop_live_children()
+        if survivors:
+            _report(f"completed; {stopped(survivors)}")
     except Refusal as exc:
         _report(f"refused: {exc}")
         return EXIT_REFUSED
@@ -2529,7 +2544,7 @@ def _silence(fd: int) -> None:
 
 
 def _report(message: str) -> None:
-    """The last word of a run that was refused, interrupted or failed, on stderr."""
+    """A run's word on stderr: why it was refused, interrupted or failed, or what outlived it."""
     _emit(f"runtime_smoke: {message}", stderr=True)
 
 

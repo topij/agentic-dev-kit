@@ -1031,6 +1031,112 @@ def test_an_unclaimed_group_that_settles_after_the_last_poll_is_reaped_not_left_
     assert waited == [True] and not registry
 
 
+@pytest.mark.parametrize("final, survivors", [(True, []), (False, [424242])], ids=["settled", "unsettled"])
+def test_the_final_scan_reaps_or_names_a_group_on_one_reading(monkeypatch, registry, final, survivors):
+    """#1528's round-4 probe: `_settled` changes its answer after the final scan's first
+    reading. An unclaimed group is reaped and not named, or named and not reaped; a second
+    reading would let one that settles in between be neither."""
+    answers = iter([False, False, final])  # the SIGTERM poll, the SIGKILL poll, the final scan
+    monkeypatch.setattr(rs, "_settled", lambda group: next(answers, not final))
+    monkeypatch.setattr(rs, "signal_group", lambda group, signum: True)
+    waited = []
+    registry[424242] = rs._Held(types.SimpleNamespace(wait=lambda: waited.append(True) or 0))
+    assert rs.stop_live_children(grace=0) == survivors
+    assert list(registry) == survivors
+    assert waited == ([] if survivors else [True])
+
+
+def _completing_run(monkeypatch, during=lambda: None, exit_status=rs.EXIT_FAILED):
+    """Stub `run` to do `during` and return a record, as a run that completes does."""
+    monkeypatch.setattr(rs, "_INTERRUPTED", False)
+    monkeypatch.setattr(rs, "resolve_revision", lambda _root, _revision: "0" * 40)
+    monkeypatch.setattr(rs, "verify_harness", lambda _root, _revision: {})
+
+    def run(*_args):
+        during()
+        return {"summary": {"passed": [], "failed": ["codex.review"], "not-run": []}, "exit_status": exit_status}
+
+    monkeypatch.setattr(rs, "run", run)
+
+
+def _main(tmp_path) -> int:
+    return rs.main(["--work-root", str(tmp_path), "--out", str(tmp_path / "out")])
+
+
+def test_a_completed_run_reaps_a_group_its_worker_could_not_observe(tmp_path, monkeypatch, capsys, registry):
+    """#1530: the observer fails while the client's row is judged and answers again by the
+    run's end. The completed run's stop reaps the leader its worker had to leave."""
+    _quick_stops(monkeypatch)
+    runner = sys.modules["subprocess_runner"]
+    real = runner.group_has_live_member
+    left = []
+
+    def unanswerable(pgid):
+        raise rs.GroupObserverUnavailable(f"cannot list process group {pgid}")
+
+    def unobserved_client():
+        for module in (rs, runner):
+            monkeypatch.setattr(module, "group_has_live_member", unanswerable)
+        invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                                  timeout=30, log_dir=tmp_path, name="unobserved")
+        assert invocation["error"].startswith("cannot observe the client's process group")
+        left.extend(held.process for held in registry.values())
+        assert [process.returncode for process in left] == [None]  # still unreaped
+        for module in (rs, runner):
+            monkeypatch.setattr(module, "group_has_live_member", real)
+
+    _completing_run(monkeypatch, unobserved_client)
+    assert _main(tmp_path) == rs.EXIT_FAILED
+    assert not registry and left[0].returncode == 0 and not _listed(left[0].pid)
+    captured = capsys.readouterr()
+    assert captured.err == "" and "failed: codex.review" in captured.out
+
+
+def test_a_completed_run_names_a_group_it_cannot_show_stopped(tmp_path, monkeypatch, capsys, registry):
+    """Named on stderr, not reaped on a guess; the record still decides the exit status."""
+    stop = rs.stop_live_children
+    monkeypatch.setattr(rs, "stop_live_children", lambda: stop(grace=0))
+    monkeypatch.setattr(rs, "signal_group", lambda _group, _signum: "signalled")
+    monkeypatch.setattr(rs, "_settled", lambda _group: False)
+    _completing_run(monkeypatch, lambda: registry.update({424242: rs._Held(object())}))
+    assert _main(tmp_path) == rs.EXIT_FAILED
+    assert list(registry) == [424242]
+    captured = capsys.readouterr()
+    assert captured.err == "runtime_smoke: completed; client process groups that outlived the stop: 424242\n"
+    assert "failed: codex.review" in captured.out and "record: " in captured.out
+
+
+@pytest.mark.parametrize("exit_status", [rs.EXIT_PASSED, rs.EXIT_INCOMPLETE])
+def test_a_completed_run_with_nothing_left_registered_says_and_signals_nothing_more(
+        tmp_path, monkeypatch, capsys, registry, exit_status):
+    sent, slept = [], []
+    monkeypatch.setattr(rs, "signal_group", lambda group, signum: sent.append((group, signum)))
+    monkeypatch.setattr(rs.time, "sleep", slept.append)
+    _completing_run(monkeypatch, exit_status=exit_status)
+    assert _main(tmp_path) == exit_status
+    assert not sent and not slept and not registry
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == f"passed: -\nfailed: codex.review\nnot-run: -\nrecord: {tmp_path / 'out' / 'record.md'}\n"
+
+
+def test_a_signal_during_a_completed_runs_stop_does_not_cut_it_short(tmp_path, monkeypatch, registry):
+    """The record is already published, so the signal changes neither the stop nor the status."""
+    stops = []
+
+    def stop_while_signalled():
+        assert signal.getsignal(signal.SIGTERM) is rs._interrupt
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.3)  # the handler runs here
+        stops.append(True)
+        return []
+
+    _completing_run(monkeypatch)
+    monkeypatch.setattr(rs, "stop_live_children", stop_while_signalled)
+    assert _main(tmp_path) == rs.EXIT_FAILED
+    assert stops == [True]
+
+
 def test_a_stop_from_another_thread_while_the_worker_waits_does_not_take_its_leader(tmp_path, monkeypatch,
                                                                                     registry):
     """The race #1516's round-1 adversarial lens reproduced, across real threads: the run's
