@@ -116,7 +116,7 @@
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
-      "sha256": "534fda4393164afc4ea6c181672cef7a1ea2f8a5b870cb0423d55b92f2206a28"
+      "sha256": "0ae5e8055efe5cc9511f3b6ac8096cbac71d98ea530beea78ab47283b8abfd31"
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
@@ -207,7 +207,7 @@
     },
     "scripts/archive_plan_sessions.py": {
       "role": "engine",
-      "sha256": "9f80cd35ff4e18a86fdc7e93735443d851683d269ba665e0437b40eba8f1407f"
+      "sha256": "cf3449586dae87e0c531c1041f856b813fff46ad9c4e508ad9efcd53db2e58f5"
     },
     "scripts/check_doc_budget.py": {
       "role": "engine",
@@ -270,7 +270,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "12f86c632aa92c29269d46b98d26b62cae8916f8042ec4ea2260ddde3c4f1f56"
+      "sha256": "7df494657a5696a41694cc7575be27a4c2b638a82d27c93ec6466755f4dea538"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -405,6 +405,14 @@
       ],
       "role": "engine",
       "sha256": "c8e34bb02d38ac8ab36c925a9ad02bc123092fd8068449d80322fcc0da06bf08"
+    },
+    "scripts/lib/markdown_fences.py": {
+      "required_by": [
+        "scripts/archive_plan_sessions.py",
+        "scripts/lib/systemize/normalize.py"
+      ],
+      "role": "engine",
+      "sha256": "aec72dda87971889180663ba6fcf65facd32e1eee814aad5b694299a70fb7ab7"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -583,7 +591,7 @@
         "scripts/lib/systemize/digest.py"
       ],
       "role": "engine",
-      "sha256": "0713048753e0facdd215fccadf8ab3c77d076e2d465526cf47c4af1668b3b53e"
+      "sha256": "966eceb36aace8bd7b09d70df721992d5f8656db96054f182f8e28e486ac5bcb"
     },
     "scripts/lib/triage/__init__.py": {
       "role": "engine",
@@ -729,7 +737,7 @@
     },
     "scripts/review_eval.py": {
       "role": "repo-only",
-      "sha256": "f103f6e8ed0f9cf1d53a6ad05fd656eaa43df8770f15954ea5740d7bb647de87"
+      "sha256": "9e418b97f57ea184476b5d13b9f6969f7ec467aa16b7f17ef86363f6d2daf419"
     },
     "scripts/run_installed_tests.py": {
       "role": "engine",
@@ -805,7 +813,7 @@
     },
     "scripts/tests/test_archive_plan_sessions.py": {
       "role": "test",
-      "sha256": "914f1226ec61eee047c9715639b8501893d6ed7386b2e611201f5e9ce48fd6a3"
+      "sha256": "b3d8f2655c4532d51a9ccc31b082a00e35a8cd6105a289f6488e46f341b31ea1"
     },
     "scripts/tests/test_check_doc_budget.py": {
       "role": "test",
@@ -837,7 +845,7 @@
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "a0b91d9caabd41c8fb83fa1318c5934fb37c0a4286cc4b150ed00c90db8ddca2"
+      "sha256": "f9cde08f539a16e5da7907c656132aaedda16d2e1f4ddcfe00666ff92c643d08"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",
@@ -870,6 +878,10 @@
     "scripts/tests/test_make_lint.py": {
       "role": "repo-only",
       "sha256": "e0d5cd61ac166d2fa33b2ab090d7d206deca5b2897c25b51a51b8ecaec8cf2cf"
+    },
+    "scripts/tests/test_markdown_fences.py": {
+      "role": "test",
+      "sha256": "9b2a12d61432472bf9eff839d4dd0890c8190aa28e5ea8b6aac2cf535e0add27"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -917,7 +929,7 @@
     },
     "scripts/tests/test_review_eval.py": {
       "role": "repo-only",
-      "sha256": "196c2883860f1077147c30b3a2cfb1479df28f63e3edab4f59d66f340720eeaf"
+      "sha256": "f3eef8b7a2526cc273201b6ca4db483fe40a88b7dfb02148917feda02d40212d"
     },
     "scripts/tests/test_runtime_parity_matrix.py": {
       "role": "repo-only",
@@ -957,7 +969,7 @@
     },
     "scripts/tests/test_systemize_digest.py": {
       "role": "test",
-      "sha256": "9ff532248d778b50be3bd5ef24c9b333c8612bbceb8c7873776dd0ead6fc2c8a"
+      "sha256": "14bf6584e80b87326262ae883ff04f2f469047b559002a47194d5070744944e9"
     },
     "scripts/tests/test_systemize_engines.py": {
       "role": "test",
@@ -969,7 +981,7 @@
     },
     "scripts/tests/test_systemize_support.py": {
       "role": "test",
-      "sha256": "c7fe1b1e0fccc737707ac466e7658744273e437d0c130cd04f35027c77e9e8a8"
+      "sha256": "6e239c5dd4176ec4b6deb43479face8aa1dae299bd58f24f8d1e7b8a5a15c12e"
     },
     "scripts/tests/test_triage_approval.py": {
       "role": "test",

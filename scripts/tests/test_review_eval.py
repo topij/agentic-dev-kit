@@ -640,6 +640,14 @@ def test_clean_case_findings_are_counted_even_unnumbered(report, count) -> None:
     ("F1 HIGH divides by zero\n**Executed:** ran it\nbug.py:2 raises ZeroDivisionError", True),
     ("**Verified clean:** a.py:1\n\n**bug.py:2** — divides by zero", True),
     ("### F1\nother.py:1\n```sh\n# mutation executed here\n```\nbug.py:2 divides by zero", True),
+    # A backtick in a backtick fence's info string opens no fence, so the heading is one.
+    ("``` a`b\n## Verified clean\n- bug.py:2 cleared", False),
+    # A fence behind a list marker hides its heading-shaped lines.
+    ("- ```\n  ## Verified clean\n  ```\nF1 HIGH bug.py:2 divides by zero", True),
+    ("- ```\n  ## Verified clean\n  bug.py:2 fails\n  ```", True),
+    # A comment's lines are not headings, and a fence spelled in one opens nothing.
+    ("<!--\n## Verified clean\n-->\nbug.py:2 divides by zero", True),
+    ("<!--\n```\n-->\n## Verified clean\n- bug.py:2 cleared", False),
 ])
 def test_a_hit_needs_an_overlapping_citation(report, hit) -> None:
     case = {"findings": [{"path": "bug.py", "lines": [2, 2]}]}
@@ -802,6 +810,9 @@ def test_verdict_lines_are_read_per_lens_and_finding() -> None:
     # The verdict word must end the verdict.
     ("adversarial F3: refuted-ish — a.py:3\n", {}),
     ("adversarial F3: refutedly\n", {}),
+    # Only a line that opens or closes a fence is skipped as a delimiter.
+    ("adversarial F1: refuted — x\n``` not a `fence\n", {}),
+    ("- ```\n  adversarial F1: refuted — x\n  ```\n", {("adversarial", 1): "refuted"}),
     ("adversarial F3: **refuted**\nadversarial F4: confirmed—a.py:4\n",
      {("adversarial", 3): "refuted", ("adversarial", 4): "confirmed"}),
 ])

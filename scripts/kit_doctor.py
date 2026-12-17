@@ -377,6 +377,10 @@ KIT_OWNED: tuple[tuple[str, str], ...] = (
     ("scripts/lib/adapter_templates/codex/lite-wrap-up.md", "template"),
     ("scripts/lib/adapter_templates/codex/lite-review.md", "template"),
     ("scripts/lib/atomic_write.py", "engine"),
+    # Imported by the handoff sweep and the systemize digest (#1171), and by the
+    # repo-only reviewer eval.
+    ("scripts/lib/markdown_fences.py", "engine"),
+    ("scripts/tests/test_markdown_fences.py", "test"),
     ("scripts/lib/devmodel_config.py", "engine"),
     # Run as a command by `dev_session.sh` and `reconcile_sessions.sh`, which is
     # an edge `derive_dependencies` cannot see (it does not scan shell), and
