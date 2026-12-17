@@ -1120,6 +1120,22 @@ def test_a_completed_run_with_nothing_left_registered_says_and_signals_nothing_m
     assert captured.out == f"passed: -\nfailed: codex.review\nnot-run: -\nrecord: {tmp_path / 'out' / 'record.md'}\n"
 
 
+@pytest.mark.parametrize("exit_status", [rs.EXIT_PASSED, rs.EXIT_FAILED])
+def test_a_completed_runs_final_stop_that_raises_leaves_the_exit_status_to_the_record(
+        tmp_path, monkeypatch, capsys, registry, exit_status):
+    """#1597's adversarial F2: the record is published, so a failure in the final stop is
+    reported and never turns a completed run into an aborted one."""
+    def raising_stop():
+        raise RuntimeError("boom")
+
+    _completing_run(monkeypatch, exit_status=exit_status)
+    monkeypatch.setattr(rs, "stop_live_children", raising_stop)
+    assert _main(tmp_path) == exit_status
+    captured = capsys.readouterr()
+    assert captured.err == "runtime_smoke: completed; the final stop failed: RuntimeError: boom\n"
+    assert "record: " in captured.out
+
+
 def test_a_signal_during_a_completed_runs_stop_does_not_cut_it_short(tmp_path, monkeypatch, registry):
     """The record is already published, so the signal changes neither the stop nor the status."""
     stops = []

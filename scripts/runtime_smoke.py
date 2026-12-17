@@ -98,15 +98,17 @@ what it left there, and leaves its run directory as it stood.
 **Stopping clients.** Each client runs in a process group of its own, and the runner
 stops a group whole: SIGTERM, a grace, then SIGKILL and a second grace, waiting on the
 whole group rather than its leader. It does so when a client outlives its timeout, when
-a client exits and leaves members behind, and, for every group it is running, when the
-run is interrupted or fails. An interrupt is SIGINT, SIGTERM or SIGHUP, except one the
+a client exits and leaves members behind, and, for every group still registered, when the
+run is interrupted, fails or completes. An interrupt is SIGINT, SIGTERM or SIGHUP, except one the
 runner inherited ignored. Once the run's own stop has begun, no further signal cuts it
 short; a signal that lands during a client's timeout stop interrupts that stop instead,
-and the group, still registered, is the run's stop to finish. When the run is
-interrupted or fails, stderr names any group that outlived even SIGKILL. A group the
+and the group, still registered, is the run's stop to finish. Whichever way the run
+ends, stderr names any group that outlived even SIGKILL; after a completed run the
+record is already published, so that stop never changes the exit status, even when it
+fails. A group the
 runner cannot observe (its process listing fails, say) is stopped the same way, as if
 it still had a member, and its row records the error rather than ending the run; the
-group stays registered, so an interrupt's stop reaches it again. Once its
+group stays registered, so the run's final stop reaches it again. Once its
 arguments are parsed, a stream whose reader is gone leaves the exit status alone: it
 still tells a refused run from an interrupted or failed one, or says how the rows came
 out; what was stopped, and whether a record reached `--out`, are on stderr alone. Out
@@ -2488,9 +2490,13 @@ def main(argv: list[str] | None = None) -> int:
         # The record is published and decides the exit status; this reaps what a row's
         # worker had to leave registered, and speaks only of what it could not stop.
         _INTERRUPTED = True  # first, before any call: no signal may cut the stop short
-        survivors = stop_live_children()
-        if survivors:
-            _report(f"completed; {stopped(survivors)}")
+        try:
+            survivors = stop_live_children()
+        except Exception as exc:  # never lets the stop replace the record's exit status
+            _report(f"completed; the final stop failed: {type(exc).__name__}: {exc}")
+        else:
+            if survivors:
+                _report(f"completed; {stopped(survivors)}")
     except Refusal as exc:
         _report(f"refused: {exc}")
         return EXIT_REFUSED
