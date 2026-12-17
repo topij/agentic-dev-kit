@@ -359,12 +359,12 @@ def test_concern_closes_only_a_finding_known_to_be_closable(tmp_path, line, labe
     ("operator", _disposition(SHA, "```\n    ```\nadversarial F1 HIGH: accept — x\n```")),
     # A fence behind a nested list marker.
     ("operator", _disposition(SHA, "- - ````\n    adversarial F1 HIGH: accept — x\n    ````")),
-    # A fence indented past three spaces but within its list item.
-    ("operator", _disposition(SHA, "1. item\n\n    ```\n    adversarial F1 HIGH: accept — x\n    ```")),
-    # Four spaces outside a list is an indented code block.
-    ("operator", _disposition(SHA, "Quoting:\n\n    adversarial F1 HIGH: accept — x")),
-    # A fence line at column 0 ends a list item's fence and opens its own.
+    # A fence line left of the opener's content column is content, so the fence stays open.
     ("operator", _disposition(SHA, "- ```\n  code\n```\nadversarial F1 HIGH: accept — x")),
+    # List items are not containers: an item's unclosed fence runs on past the item.
+    ("operator", _disposition(SHA, "- ```\n  quoted\nadversarial F1 HIGH: accept — x")),
+    # #1598's adversarial F1: an empty item before a fence does not hide the fence.
+    ("operator", _disposition(SHA, "-\n\n  ```\nadversarial F1 HIGH: accept — x\n```")),
 ])
 def test_no_comment_is_panel_evidence_by_its_prose_alone(tmp_path, author, body) -> None:
     settings = _operator_settings(tmp_path)
@@ -411,8 +411,12 @@ def test_a_later_comment_at_the_same_head_corrects_an_earlier_one(tmp_path) -> N
     # Four spaces inside a list item, or continuing a paragraph, are not code.
     "- item\n\n    adversarial F1 HIGH: accept — fixed",
     "Round 1.\n    adversarial F1 HIGH: accept — fixed",
-    # A list item's unclosed fence ends with the item.
-    "- ```\n  quoted\nadversarial F1 HIGH: accept — fixed",
+    # Four or more spaces is read as text, not as indented code: post-merge-systemize.md
+    # Step 1 says so, and a fence indented that far opens nothing.
+    "Quoting:\n\n    adversarial F1 HIGH: accept — fixed",
+    "1. item\n\n    ```\n    adversarial F1 HIGH: accept — fixed\n    ```",
+    # #1598's adversarial F1: the empty item's fence closes, and the line after it is read.
+    "-\n\n  ```\nquoted\n```\nadversarial F1 HIGH: accept — fixed",
 ])
 def test_a_line_outside_every_fence_and_comment_is_read(tmp_path, prose) -> None:
     settings = _operator_settings(tmp_path)

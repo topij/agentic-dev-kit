@@ -12,9 +12,9 @@ from _repo_layout import engine_dir
 
 sys.path.insert(0, str(engine_dir(Path(__file__)) / "lib"))
 
-from markdown_fences import CODE, COMMENT, FENCE, TEXT, Scanner, scan  # noqa: E402
+from markdown_fences import COMMENT, FENCE, TEXT, Scanner, scan  # noqa: E402
 
-_LETTERS = {TEXT: "T", FENCE: "F", COMMENT: "C", CODE: "I"}
+_LETTERS = {TEXT: "T", FENCE: "F", COMMENT: "C"}
 MARKERS = ["", "- ", "* ", "+ ", "1. ", "10) ", "- - ", "- 1. "]
 
 
@@ -31,8 +31,8 @@ def test_what_opens_a_fence(indent, marker, run, info) -> None:
     assert line.delimiter is opens
     if opens:
         assert line.kind == FENCE and scanner.open
-    if indent == 4:
-        assert line.kind == CODE and not scanner.open
+    if indent == 4:  # read as text, where an inline `<!--` still opens a comment
+        assert line.kind == TEXT and scanner.open is ("<!--" in info)
 
 
 @pytest.mark.parametrize("marker, run, offset, other, extra, tail", list(itertools.product(
@@ -59,44 +59,38 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
     ("```\n``` x\n```", "FFF"),
     ("```\n    ```\nx\n```", "FFFF"),
     ("  ```\nx\n```", "FFF"),
-    ("\t```\nx", "IT"),
+    ("\t```\nx", "TT"),
     ("text\n```\nx\n```", "TFFF"),
-    # List items: the content column carries the fence, and a dedent ends it.
+    # List markers: the opener's content column bounds the closer. Items are not
+    # containers, so a fence runs past its item to its closer (hides, never shows).
     ("- ```\n  x\n  ```\ny", "FFFT"),
     ("- ```\n\n  x\n  ```\ny", "FFFFT"),
-    ("- ```\n  x\ny", "FFT"),
+    ("- ```\n  x\ny", "FFF"),
     ("- ```\n  x\n```\ny", "FFFF"),
-    ("- ```\n- y", "FT"),
+    ("- ```\n- y", "FF"),
     ("- - ````\n    x\n    ````\ny", "FFFT"),
-    ("- - ````\n  x", "FT"),
+    ("- - ````\n  x", "FF"),
+    ("10. ```\n    x\n    ```\ny", "FFFT"),
+    ("10. ```\n    x\n        ```\ny", "FFFF"),
     ("- item\n\n  ```\n  x\n  ```\ny", "TTFFFT"),
-    ("1. item\n\n    ```\n    x\n    ```", "TTFFF"),
-    ("- a\n- b\n\n      ```\ny", "TTTIT"),
-    ("- a\nlazy\n\n    ```\n    x\n    ```", "TTTFFF"),
-    ("- a\n\nb\n\n    ```", "TTTTI"),
-    ("- - -\n    ```", "TI"),
     ("-\t```\n    x\n    ```\ny", "FFFT"),
-    ("-     ```\nx", "IT"),
-    ("text\n2. ```\nx", "TTT"),
-    ("text\n1. ```\nx", "TFT"),
-    ("1. a\n2. ```\n   x", "TFF"),
-    # Indented code.
-    ("    ```\nx", "IT"),
-    ("\n    x\n    y\nz", "TIIT"),
-    ("text\n    x", "TT"),
-    ("# heading\n    x", "TI"),
-    ("heading\n---\n    x", "TTI"),
-    ("```\n```\n    x", "FFI"),
-    ("<!-- c -->\n    x", "CI"),
-    ("    <!--\nx", "IT"),
-    ("- item\n\n    x", "TTT"),
-    ("- item\n\n      x", "TTI"),
+    ("-     ```\nx", "FF"),
+    ("text\n2. ```\nx", "TFF"),
+    ("- - -\n    ```", "TT"),
+    # #1598's adversarial F1: an empty item before a fence.
+    ("\n-\n\n  ```\nquoted\n```\nafter", "TTTFFFT"),
+    ("-\n\n    x", "TTT"),
+    # Four or more spaces is read as text, not as indented code.
+    ("    ```\nx", "TT"),
+    ("\n    x\n    y\nz", "TTTT"),
+    ("```\n```\n    x", "FFT"),
     # Comments.
     ("<!--\nx\n-->\ny", "CCCT"),
     ("<!--\nx", "CC"),
     ("<!-->\nx", "CT"),
     ("<!--->\nx", "CT"),
     ("<!-- c -->\nx", "CT"),
+    ("<!-- c -->\n    x", "CT"),
     ("<!--\n```\n-->\nx", "CCCT"),
     ("```\n<!--\n```\nx", "FFFT"),
     ("~~~ <!--\nx\n~~~\ny", "FFFT"),
@@ -105,8 +99,9 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
     ("<!--\n--> ```\nx", "CCT"),
     ("<!-- c --> ```\nx", "CT"),
     ("- <!--\n  x\n  -->\ny", "CCCT"),
+    ("    <!--\nx", "TC"),
 ])
-def test_each_line_is_text_fence_comment_or_code(document, kinds) -> None:
+def test_each_line_is_text_fence_or_comment(document, kinds) -> None:
     assert _kinds(document) == kinds
 
 
@@ -140,3 +135,17 @@ def test_visible_resumes_after_a_carried_comment_closes() -> None:
 ])
 def test_without_inline_comments_only_a_line_start_opens_one(document, kinds) -> None:
     assert _kinds(document, inline_comments=False) == kinds
+
+
+@pytest.mark.parametrize("line", [
+    "- " * 32700 + "x",
+    "- " * 32700 + "```",
+    "1. " * 21800 + "x",
+])
+def test_a_line_of_nested_markers_scans_in_linear_time(line) -> None:
+    """#1598's adversarial F2: 65k characters of markers took 28 s with a rescan per marker."""
+    import time
+
+    started = time.perf_counter()
+    scan([line, "x"])
+    assert time.perf_counter() - started < 1.0

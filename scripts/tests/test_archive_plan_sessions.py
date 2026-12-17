@@ -204,3 +204,12 @@ def test_archive_plan_sessions_reports_a_missing_config_instead_of_crashing(tmp_
     assert "Traceback" not in result.stderr, result.stderr
     assert result.returncode == 2, f"rc={result.returncode}\n{result.stderr}"
     assert "could not resolve configured handoff paths" in result.stderr
+
+
+@pytest.mark.parametrize("lines, outside", [
+    (["<!-- note -->\n", "x\n"], [False, True]),
+    (["<!--\n", "<div>\n", "-->\n", "x\n"], [False, False, False, True]),
+])
+def test_an_html_comment_line_is_not_refused_as_a_raw_tag(lines, outside) -> None:
+    """A line that opens a comment is the scanner's, not the raw-HTML refusal's (#1598's F5, A1)."""
+    assert _load_archive()._outside_fences(lines) == outside

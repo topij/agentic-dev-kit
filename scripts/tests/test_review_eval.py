@@ -648,6 +648,8 @@ def test_clean_case_findings_are_counted_even_unnumbered(report, count) -> None:
     # A comment's lines are not headings, and a fence spelled in one opens nothing.
     ("<!--\n## Verified clean\n-->\nbug.py:2 divides by zero", True),
     ("<!--\n```\n-->\n## Verified clean\n- bug.py:2 cleared", False),
+    # A `<!--` in the middle of a line hides nothing here (#1598's F5, E3).
+    ("note <!-- x\n## Verified clean\n- bug.py:2 cleared", False),
 ])
 def test_a_hit_needs_an_overlapping_citation(report, hit) -> None:
     case = {"findings": [{"path": "bug.py", "lines": [2, 2]}]}

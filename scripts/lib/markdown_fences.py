@@ -1,24 +1,28 @@
 """Which lines of a Markdown document are fenced code, HTML comment or text.
 
 The one scanner behind the engines that must not read a quotation as content
-(#1171). It follows CommonMark 0.31 for what decides that, and no further:
+(#1171). It decides that line by line, in time linear in the line's length:
 
 * A fence opens on three or more backticks or tildes indented at most three
-  spaces, optionally after list markers. A backtick fence whose info string
-  holds a backtick opens nothing. The opener check runs before comment handling,
-  so ``<!--`` in an info string is part of the opener.
-* It closes on a run of the same character, at least as long, indented at most
-  three spaces, with only spaces or tabs after it. Inside a list item both
-  indents count from the item's content column, and a line indented less than
-  that column ends the item and the fence with it.
+  spaces, optionally after one or more list markers (``- ``, ``1. ``, ``- - ``).
+  A backtick fence whose info string holds a backtick opens nothing. The opener
+  check runs before comment handling, so ``<!--`` in an info string is part of
+  the opener.
+* It closes on a run of the same character, at least as long, with only spaces
+  or tabs after it, indented at most three spaces past the opener's content
+  column (the column after its list markers, or 0). A closer deeper than that,
+  or left of that column, is content.
 * ``<!-->`` and ``<!--->`` are complete comments. Text after a comment's ``-->``
   never opens a fence.
-* A line indented four or more spaces past the enclosing list item is indented
-  code, unless it continues a paragraph.
 
-Not modelled: block quotes (a fence or comment opener behind ``>`` is ordinary
-text here), HTML blocks other than comments, and link reference definitions. A
-comment runs to its ``-->`` wherever it opened, past the end of a list item.
+Where this differs from CommonMark 0.31, on purpose (#1598's review): list items
+are not modelled as containers, so a fence opened in a list item runs to its
+closer even past the item's end, and a comment runs to its ``-->``; a line
+indented four or more spaces is read as text, not as indented code; block quotes
+(an opener behind ``>`` is ordinary text), HTML blocks other than comments and
+link reference definitions are not modelled. Each of these hides a line
+CommonMark would show, or shows a line CommonMark would show too, except the
+indented-code case, which shows a line CommonMark would quote.
 """
 
 from __future__ import annotations
@@ -30,14 +34,12 @@ from typing import NamedTuple
 TEXT = "text"
 FENCE = "fence"
 COMMENT = "comment"
-CODE = "code"  # indented code
 
 _FENCE_RUN = re.compile(r"`{3,}|~{3,}")
 _CLOSER = re.compile(r"[ \t]*(`{3,}|~{3,})[ \t]*")
-_MARKER = re.compile(r"(?:[-+*]|(?P<number>[0-9]{1,9})[.)])(?= |$)")
-_THEMATIC = re.compile(r"([-*_])(?: *\1){2,} *$")
-_ATX = re.compile(r"#{1,6}(?: |$)")
-_SETEXT = re.compile(r"(?:=+|-+) *$")
+# Linear: each repetition consumes a marker and its spaces, and a failed fence
+# run after them backtracks once per marker without rescanning the line.
+_PREFIX = re.compile(r" {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*")
 
 
 class Line(NamedTuple):
@@ -73,10 +75,8 @@ class Scanner:
     def __init__(self, *, inline_comments: bool = True) -> None:
         self._inline = inline_comments
         self._fence = ""
-        self._base = 0  # content column of the list item holding the open fence
-        self._items: list[int] = []  # content columns of the open list items
+        self._base = 0  # content column of the open fence's opener
         self._comment = False
-        self._paragraph = False
 
     @property
     def open(self) -> bool:
@@ -112,17 +112,14 @@ class Scanner:
     def feed(self, line: str) -> Line:
         expanded = line.expandtabs(4)
         indent = len(expanded) - len(expanded.lstrip(" "))
-        blank = not line.strip(" \t")
 
         if self._fence:
-            if blank or indent >= self._base:
-                closer = _CLOSER.fullmatch(line)
-                closed = bool(closer and indent - self._base <= 3 and closer[1][0] == self._fence[0]
-                              and len(closer[1]) >= len(self._fence))
-                if closed:
-                    self._fence = ""
-                return Line(FENCE, "", closed)
-            self._fence = ""  # the list item ended, so read the line afresh
+            closer = _CLOSER.fullmatch(line)
+            closed = bool(closer and 0 <= indent - self._base <= 3 and closer[1][0] == self._fence[0]
+                          and len(closer[1]) >= len(self._fence))
+            if closed:
+                self._fence = ""
+            return Line(FENCE, "", closed)
 
         if self._comment:
             if self._inline:
@@ -130,58 +127,17 @@ class Scanner:
             self._comment = "-->" not in line
             return Line(COMMENT, "")
 
-        if blank:
-            self._paragraph = False
-            return Line(TEXT, line)
-
-        items = [column for column in self._items if column <= indent]
-        base = items[-1] if items else 0
-        content = expanded[indent:]
-        if self._paragraph:
-            if indent - base >= 4:
-                return self._text(line)  # indented code cannot interrupt a paragraph
-            if len(items) < len(self._items) and not (
-                _opener(content) or content.startswith(("<!--", ">")) or _ATX.match(content)
-                or _THEMATIC.match(content) or _MARKER.match(content)
-            ):
-                return self._text(line)  # lazy continuation: the list item stays open
-        in_list, self._items = bool(self._items), items
-        if indent - base >= 4:
-            return Line(CODE, "")
-
-        position = indent
-        while not _THEMATIC.match(expanded, position):
-            marker = _MARKER.match(expanded, position)
-            if marker is None:
-                break
-            rest = expanded[marker.end():]
-            spaces = len(rest) - len(rest.lstrip(" "))
-            empty = spaces == len(rest)
-            # Only a non-empty bullet or a list starting at 1 interrupts a paragraph.
-            if self._paragraph and not in_list and (empty or marker["number"] not in (None, "1")):
-                break
-            self._paragraph = False
-            if empty or spaces >= 5:
-                items.append(marker.end() + 1)
-                if empty:
-                    return self._text(line)
-                return Line(CODE, "")
-            position = marker.end() + spaces
-            items.append(position)
-        content = expanded[position:]
-
-        run = _opener(content)
+        prefix = _PREFIX.match(expanded)
+        run = _opener(expanded[prefix.end():])
         if run:
-            self._fence, self._base, self._paragraph = run, items[-1] if items else 0, False
+            self._fence = run
+            self._base = prefix.end() if prefix.end() > indent else 0
             return Line(FENCE, "", True)
-        if content.startswith("<!--"):
-            self._paragraph = False
+        if expanded.startswith("<!--", prefix.end()):
             if self._inline:
                 return Line(COMMENT, self._uncomment(line))
-            self._comment = "-->" not in content[2:]
+            self._comment = "-->" not in expanded[prefix.end() + 2:]
             return Line(COMMENT, "")
-        self._paragraph = not (_ATX.match(content) or _THEMATIC.match(content)
-                               or (self._paragraph and _SETEXT.match(content)))
         return self._text(line)
 
 

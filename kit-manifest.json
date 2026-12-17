@@ -116,7 +116,7 @@
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
-      "sha256": "0ae5e8055efe5cc9511f3b6ac8096cbac71d98ea530beea78ab47283b8abfd31"
+      "sha256": "b589760b99a65a7de25797c177fd07a1fc1a37f586a708e6e652625fdf51e446"
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
@@ -412,7 +412,7 @@
         "scripts/lib/systemize/normalize.py"
       ],
       "role": "engine",
-      "sha256": "aec72dda87971889180663ba6fcf65facd32e1eee814aad5b694299a70fb7ab7"
+      "sha256": "46393716106b294553b21b2ba799123fafacacf54c69594e00ae389d10ed6d99"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -813,7 +813,7 @@
     },
     "scripts/tests/test_archive_plan_sessions.py": {
       "role": "test",
-      "sha256": "b3d8f2655c4532d51a9ccc31b082a00e35a8cd6105a289f6488e46f341b31ea1"
+      "sha256": "832ab25d0c16308d5ac60abde984e6f0d29d9e9ad315b5798cedd56f4cbf4b98"
     },
     "scripts/tests/test_check_doc_budget.py": {
       "role": "test",
@@ -881,7 +881,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "3bc8c2d6523b448da61cd395cbfbc653a337549a908ff02e57047ea3bc77b940"
+      "sha256": "5daec4190a5967eaa4e11842362f249ddc1d63d32a7b2cd194bea2ea7ea43abf"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -929,7 +929,7 @@
     },
     "scripts/tests/test_review_eval.py": {
       "role": "repo-only",
-      "sha256": "f3eef8b7a2526cc273201b6ca4db483fe40a88b7dfb02148917feda02d40212d"
+      "sha256": "4f7b01d3ba4fdde6a983500bd648023520e0e8eb3954ae6da50e1078026101ed"
     },
     "scripts/tests/test_runtime_parity_matrix.py": {
       "role": "repo-only",
@@ -969,7 +969,7 @@
     },
     "scripts/tests/test_systemize_digest.py": {
       "role": "test",
-      "sha256": "14bf6584e80b87326262ae883ff04f2f469047b559002a47194d5070744944e9"
+      "sha256": "11856042ab42a9bd4f8dc0013b14f6d5a4903968acf06b39ac796a1c541d94a9"
     },
     "scripts/tests/test_systemize_engines.py": {
       "role": "test",
