@@ -849,7 +849,7 @@
     },
     "scripts/tests/test_kit_doc_budgets.py": {
       "role": "repo-only",
-      "sha256": "7ae72f2e9b5434f47fdbe4da0fb9125914f26d721bcd6fb4bcedaa88055aaecb"
+      "sha256": "700731101c2083afdef71d65ac6d4d01ac0323e6246e4c15300770b4c6c9e11a"
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",

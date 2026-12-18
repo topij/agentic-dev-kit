@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 from conftest import REPO_ROOT, require_kit_source
 
@@ -51,6 +52,20 @@ def _covered(rel: str) -> bool:
     if not rel.lower().endswith(".md"):
         return False
     return not (rel.startswith(ADAPTERS) and rel.rsplit("/", 1)[-1] == "SKILL.md")
+
+
+@pytest.mark.parametrize(
+    ("rel", "covered"),
+    [
+        ("docs/agentic-dev-kit/workflows/x.md", True),
+        ("docs/agentic-dev-kit/workflows/x.MD", True),
+        ("docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md", False),
+        ("docs/agentic-dev-kit/lite/adapters/claude/review/NOTES.md", True),
+        ("docs/agentic-dev-kit/workflows/x.txt", False),
+    ],
+)
+def test_coverage_takes_every_markdown_file_but_the_adapter_skills(rel: str, covered: bool) -> None:
+    assert _covered(rel) is covered
 
 
 def test_the_check_fails_a_document_one_line_over_its_budget(tmp_path: Path) -> None:
