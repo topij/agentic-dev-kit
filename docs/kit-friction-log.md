@@ -24,6 +24,20 @@
 >
 > Tracker board: https://github.com/topij/agentic-dev-kit/issues
 
+## 2026-12-17
+
+- **The cockpit's background shells were killed with exit 144 (signal 16).** Severity L,
+  kept for accumulation. During the overnight lanes behind #1597 and #1598, background
+  shells exited 144 several times:
+  - both lanes' `launch_lane.py` wrappers;
+  - two `kill -0` waiters, killed at the same instant after 109 s;
+  - a lane's own backgrounded `make test` wrapper (PR #1597's body).
+
+  The launcher processes survived, re-parented to pid 1, and both lanes finished. The
+  cockpit lost its completion notices and fell back to polling the lanes' pids. The
+  orphaned lane suites from the same night are on #1590. Missing: the cause, and so a
+  mechanism and a remedy.
+
 ## 2026-10-28
 
 - **Two sessions acted on #1277 at once, and neither knew.** Severity M, kept for accumulation. Steps: a cloud session held #1277's round-budget packet; the 2026-10-28 local session ran a panel on the operator's go-ahead and posted its disposition; the cloud session then pushed `274fa3bf`, and the local session's push of the same narrowing was refused as non-fast-forward. Nothing in `pr_watch` showed the overlap. Missing: a mechanism and a remedy.
