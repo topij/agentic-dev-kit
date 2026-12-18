@@ -18,6 +18,10 @@
     ".gitignore"
   ],
   "files": {
+    "config/kit-doc-budgets.yaml": {
+      "role": "repo-only",
+      "sha256": "60372a700b6d9d66e31ea4feb2f0eeae585abbeb739a50c5e9a511ccbfb3d9b0"
+    },
     "docs/agentic-dev-kit/adopting-into-a-linted-repo.md": {
       "role": "doctrine",
       "sha256": "c6c74e8cc3f80fe7ce6d88b34845e627a3800bc6c8cca10f57692fece4d16eab"
@@ -270,7 +274,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "7df494657a5696a41694cc7575be27a4c2b638a82d27c93ec6466755f4dea538"
+      "sha256": "bc2b56b3d7c25c8e9c733dbf32d7c142166a1341ab01977622a8f54ddcdc9350"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -843,9 +847,13 @@
       "role": "test",
       "sha256": "ca32694f7a59ac90b7e90834302002db912964347b0a06676e9f6a1e79de3cef"
     },
+    "scripts/tests/test_kit_doc_budgets.py": {
+      "role": "repo-only",
+      "sha256": "2992ba799f86f5db1ddb0bb5b2b3c02abcc48d8125ceb63c8b8ece93b6b5a3a6"
+    },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "f9cde08f539a16e5da7907c656132aaedda16d2e1f4ddcfe00666ff92c643d08"
+      "sha256": "15cfb3cddfdb7043d693afcd15e85c17902f877bf5395698504d60531dc560d2"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",
