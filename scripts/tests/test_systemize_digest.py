@@ -355,6 +355,16 @@ def test_concern_closes_only_a_finding_known_to_be_closable(tmp_path, line, labe
     ("operator", _disposition(SHA, "security F1 HIGH: accept — x")),
     # Not a typed stance.
     ("operator", _disposition(SHA, "adversarial F1 HIGH: fixed — x")),
+    # A closer indented four spaces is content, so the fence is still open (#1171).
+    ("operator", _disposition(SHA, "```\n    ```\nadversarial F1 HIGH: accept — x\n```")),
+    # A fence behind a nested list marker.
+    ("operator", _disposition(SHA, "- - ````\n    adversarial F1 HIGH: accept — x\n    ````")),
+    # A fence line left of the opener's content column ends the item's fence and
+    # opens its own, so the line after it is fenced (#1598's round-2 F1).
+    ("operator", _disposition(SHA, "- ```\n  code\n```\nadversarial F1 HIGH: accept — x")),
+    ("operator", _disposition(SHA, "- ```\n~~~\n  ```\nadversarial F1 HIGH: accept — x")),
+    # #1598's adversarial F1: an empty item before a fence does not hide the fence.
+    ("operator", _disposition(SHA, "-\n\n  ```\nadversarial F1 HIGH: accept — x\n```")),
 ])
 def test_no_comment_is_panel_evidence_by_its_prose_alone(tmp_path, author, body) -> None:
     settings = _operator_settings(tmp_path)
@@ -389,6 +399,27 @@ def test_a_later_comment_at_the_same_head_corrects_an_earlier_one(tmp_path) -> N
     "Indented:\n\n    ```\nadversarial F1 HIGH: accept — fixed",
     # Text after a closed comment on its own line is read.
     "<!-- note --> adversarial F1 HIGH: accept — fixed",
+    # `<!--` in an info string is part of the opener, not a comment (#1171).
+    "~~~ <!--\nquoted\n~~~\nadversarial F1 HIGH: accept — fixed",
+    # `<!-->` and `<!--->` are whole comments.
+    "<!-->\nadversarial F1 HIGH: accept — fixed",
+    "<!--->\nadversarial F1 HIGH: accept — fixed",
+    # Text after `-->` cannot open a fence.
+    "<!--\nnote\n--> ```\nadversarial F1 HIGH: accept — fixed",
+    # A backtick in a backtick fence's info string makes it no fence (#1205).
+    "``` a`b\nadversarial F1 HIGH: accept — fixed",
+    # Four spaces inside a list item, or continuing a paragraph, are not code.
+    "- item\n\n    adversarial F1 HIGH: accept — fixed",
+    "Round 1.\n    adversarial F1 HIGH: accept — fixed",
+    # Four or more spaces is read as text, not as indented code: post-merge-systemize.md
+    # Step 1 says so, and a fence indented that far opens nothing.
+    "Quoting:\n\n    adversarial F1 HIGH: accept — fixed",
+    "1. item\n\n    ```\n    adversarial F1 HIGH: accept — fixed\n    ```",
+    # A non-blank line left of a list item fence's content column ends the item, and
+    # the fence with it, as CommonMark does (#1598's round-2 F1).
+    "- ```\n  quoted\nadversarial F1 HIGH: accept — fixed",
+    # #1598's adversarial F1: the empty item's fence closes, and the line after it is read.
+    "-\n\n  ```\nquoted\n```\nadversarial F1 HIGH: accept — fixed",
 ])
 def test_a_line_outside_every_fence_and_comment_is_read(tmp_path, prose) -> None:
     settings = _operator_settings(tmp_path)

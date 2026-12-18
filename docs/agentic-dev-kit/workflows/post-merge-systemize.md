@@ -392,9 +392,7 @@ inside a lens name, or the parts in another order leaves the line unmatched.
 `regression` marks a lens-marked regression; it and the stance are read in any case.
 `R<k>` names the round a line came from: a lens numbers its findings afresh each round,
 so a comment carrying several rounds tags each line. A line is skipped when it is
-quoted (`>`), inside a fenced block (backticks or tildes opened at most three spaces in
-or behind a list marker) or inside an HTML comment, either running to the end of the
-comment when unclosed, when its lens is not in the header's
+quoted (`>`), inside a fenced block or an HTML comment, when its lens is not in the header's
 `- lenses:` list, when its stance is anything else, or when its `<lens> [R<k>] F<n>`
 already appeared earlier in the same comment. Across comments at the same reviewed
 head, a later line for the same `<lens> [R<k>] F<n>` replaces the earlier one, because a
@@ -403,6 +401,30 @@ its `reviewed_head`, its `review_round` (`k`, or null), and a source carrying th
 comment author's trust class plus the `lens` and the header's `review_source`; its path
 and line are null, its id is `disposition:<comment-id>:<lens>:F<n>`, with `R<k>:` before
 the `F` on a tagged line, and its text is the line.
+
+`scripts/lib/markdown_fences.py` decides which lines are fenced or commented, line by
+line and in linear time. A fence is three or more backticks or tildes, at most three
+spaces in, optionally behind list markers; a backtick fence with a backtick after the
+run opens nothing. It closes on a run of the same character, at least as long, with
+nothing after it, at most three spaces past the opener's content column (the column
+after its list markers, or 0); a closer deeper than that is content. A fence opened
+behind list markers also ends, as CommonMark ends its list item, at the first non-blank
+line left of its content column, and that line is read afresh: as text, or as a fence
+or comment that opens. A
+`<!--` in a fence's opening line is part of that line, `<!-->` and `<!--->` are whole
+comments, and nothing after a `-->` opens a fence. A fence or comment left unclosed runs
+to the end of the comment body. This follows CommonMark 0.31 for those cases and
+differs from it elsewhere, as the module's docstring lists, because list items and
+other containers are not modelled: a line indented four or more spaces is read, not
+taken as indented code, so a fence indented that far from the line's start opens
+nothing, even under a nested list marker, while a fence after a list marker opens however
+many spaces precede it; a fence opened in a list item's continuation with no marker of its own, or
+a comment opened in a list item, does not end with the item; a `<!--` in the middle of
+a line hides what follows it even when no `-->` comes; and block quotes, other HTML
+blocks and link reference definitions are not modelled. Each of these can hide a line
+CommonMark shows, and each can also read a line CommonMark hides, because one delimiter
+read differently leaves the lines after it out of step. Write disposition lines
+unindented, outside lists, as `pr_watch.py --record-review --disposition` posts them.
 
 A disposition's addressed state is its stance, under the same rule thread resolution
 follows: evidence the author answered the finding on the pull request. `accept` and

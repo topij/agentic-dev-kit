@@ -74,6 +74,7 @@ sys.path.insert(0, str(ENGINE_DIR))
 
 import sweep_scratch  # noqa: E402
 from kitconfig import load_config  # noqa: E402
+from markdown_fences import COMMENT, FENCE, Scanner  # noqa: E402
 from subprocess_runner import (  # noqa: E402
     CommandError,
     CommandFailed,
@@ -124,7 +125,6 @@ _ATX = re.compile(r"[ ]{0,3}#{1,6}(?:[ \t]+(?P<atx>.*))?")
 _BOLD_LINE = re.compile(rf"{_LEAD}[:]?")
 _BOLD_LEAD = re.compile(_LEAD)
 _REPO_LINE = re.compile(r"^(- \*\*Repo:\*\* ).*$", re.MULTILINE)
-_FENCE = re.compile(r"[ ]{0,3}(`{3,}|~{3,})")
 # The verifier contract's verdict line, `<lens> F<n>: confirmed|refuted|unverifiable — ...`,
 # allowing the list and emphasis marks a report wraps it in. A quoted (`>`) line is an
 # echo, and the verdict word must end at whitespace, a dash or the line's end, so
@@ -257,19 +257,19 @@ def findings_text(report: str) -> str:
     finding; a bold lead-in that names one (``**Executed:** ran it``) drops only its
     own line. A cited line the lens cleared is then neither a hit nor a false alarm,
     and a finding listed after such a section without a heading of its own is kept.
-    Fenced code is never a heading.
+    Fenced code is never a heading, and neither is a line of a comment that
+    starts its line; such a comment left unclosed runs to the end of the report,
+    so no heading after it is read. A line after a blank line, or the first line
+    after a fence or such a comment, opens a paragraph.
     """
-    kept, cut, fence, blank = [], False, None, True
+    kept, cut, blank = [], False, True
+    scanner = Scanner(inline_comments=False)
     for line in report.splitlines(keepends=True):
         text = line.rstrip("\r\n")
         drop = False
-        if fence is not None:
-            closer = _FENCE.match(text)
-            if closer and closer.group(1)[0] == fence[0] and len(closer.group(1)) >= len(fence) \
-                    and not text[closer.end():].strip():
-                fence = None
-        elif (opener := _FENCE.match(text)) is not None:
-            fence = opener.group(1)
+        kind = scanner.feed(text).kind
+        if kind in (FENCE, COMMENT):
+            pass
         elif (heading := _ATX.fullmatch(text) or _BOLD_LINE.fullmatch(text.rstrip())) is not None:
             title = heading.group("atx") if "atx" in heading.re.groupindex else heading.group("bold")
             cut = bool(_SECTION_HEADING.match(title or ""))
@@ -277,7 +277,9 @@ def findings_text(report: str) -> str:
             drop = True
         elif blank and _FINDING_NUMBER.match(text):
             cut = False
-        blank = fence is None and not text.strip()
+        # A fence or comment ending, whether at its closer or at a line left of a
+        # list item's column, starts a new block, as a blank line does.
+        blank = not text.strip() or kind in (FENCE, COMMENT)
         if not (cut or drop):
             kept.append(line)
     return "".join(kept)
@@ -353,7 +355,9 @@ def verdicts(report: str, lenses: list[str]) -> dict[tuple[str, int], str]:
     """
     block = []
     for line in reversed(report.splitlines()):
-        if not line.strip() or _FENCE.match(line):
+        # Read bottom up, so a delimiter is judged by its own shape: a fresh
+        # scanner marks a line one only if it would open a fence.
+        if not line.strip() or Scanner().feed(line).delimiter:
             continue
         if (match := _VERDICT.match(line)) is None:
             break

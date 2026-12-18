@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+import markdown_fences
+
 from . import identity
 from .config import CANONICAL_SEVERITIES, Settings, normalize_login
 from .errors import SystemizeError
@@ -150,40 +152,16 @@ _DISPOSITION_LINE = re.compile(
     r"(?=[ :—`]|$)[^\n]*$",
     re.MULTILINE,
 )
-# A CommonMark code fence: three or more backticks or tildes, optionally after a
-# list marker; it closes on a line of at least as many of the same character and
-# nothing else, and an unclosed fence runs to the end of the comment.
-_FENCE_OPEN = re.compile(r"^ {0,3}(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)?(`{3,}|~{3,})")
 STANCES = ("accept", "dispute-evidence", "dispute-concern")
 
 
 def unfenced(prose: str) -> str:
-    """``prose`` with every fenced block's lines and every HTML comment removed.
+    """``prose`` without its fenced blocks and HTML comments.
 
-    One pass in reading order, so a ``<!--`` inside a fence is code and a fence
-    inside a comment is hidden; an unclosed fence or comment runs to the end.
+    ``markdown_fences`` says which lines those are; an unclosed fence or comment
+    runs to the end.
     """
-    kept: list[str] = []
-    fence: str | None = None
-    commented = False
-    for line in prose.split("\n"):
-        if commented:
-            if "-->" not in line:
-                continue
-            line, commented = line.split("-->", 1)[1], False
-        if fence is not None:
-            if re.fullmatch(rf"[ \t]*{re.escape(fence[0])}{{{len(fence)},}}[ \t]*", line):
-                fence = None
-            continue
-        line = _HTML_COMMENT.sub("", line)
-        if "<!--" in line:
-            line, commented = line.split("<!--", 1)[0], True
-        opened = _FENCE_OPEN.match(line)
-        if opened and not (opened.group(1)[0] == "`" and "`" in line[opened.end():]):
-            fence = opened.group(1)
-            continue
-        kept.append(line)
-    return "\n".join(kept)
+    return "\n".join(line.visible for line in markdown_fences.scan(prose.split("\n")))
 
 
 def disposition_header(body: str) -> dict[str, Any] | None:

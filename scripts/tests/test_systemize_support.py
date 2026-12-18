@@ -27,7 +27,7 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 from kitconfig import loads  # noqa: E402
 
 ENGINES = ("fetch_merged_prs.py", "digest_merged_prs.py", "heartbeat_cli.py")
-LIB_FILES = ("kitconfig.py", "triage/__init__.py", "triage/canonical.py")
+LIB_FILES = ("kitconfig.py", "markdown_fences.py", "triage/__init__.py", "triage/canonical.py")
 LIB_DIRS = ("state_paths", "systemize")
 HEAD = "a" * 40
 DATE = "2026-09-23"

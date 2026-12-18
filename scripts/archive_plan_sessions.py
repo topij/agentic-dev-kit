@@ -179,6 +179,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from atomic_write import AtomicWriteRefused, stage_text  # noqa: E402
 from kitconfig import load_config, repo_root, resolve_path  # noqa: E402
+from markdown_fences import COMMENT, FENCE, Scanner  # noqa: E402
 from subprocess_runner import CommandError, run_stdout, without_git_environment  # noqa: E402
 
 REPO_ROOT = repo_root()
@@ -293,23 +294,13 @@ def _is_sep(line: str) -> bool:
 def _outside_fences(lines: list[str]) -> list[bool]:
     """Identify structural physical lines outside fences and HTML block comments."""
     outside: list[bool] = []
-    fence = ""
-    comment = False
+    # Only a comment that starts its line hides anything here: CommonMark's block
+    # structure precedes inline parsing, so a mid-line one cannot hide a fence.
+    scanner = Scanner(inline_comments=False)
     for line in lines:
-        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
-        if fence:
-            outside.append(False)
-            if (
-                match
-                and match[1][0] == fence[0]
-                and len(match[1]) >= len(fence)
-                and not match[2].strip(" \t")
-            ):
-                fence = ""
-        elif comment:
-            outside.append(False)
-            comment = "-->" not in line
-        else:
+        inside = scanner.open
+        kind = scanner.feed(line.rstrip("\r\n")).kind
+        if not inside:
             # Container termination needs a full Markdown parser. Refuse literal
             # openers with indentation or list/quote prefixes instead of letting
             # an indented closer hide the next standing section. Do this only
@@ -323,25 +314,18 @@ def _outside_fences(lines: list[str]) -> list[bool]:
                     "comments at the start of a line outside lists and quotes "
                     "before archiving"
                 )
-            if line.startswith("<!--"):
-                # Fence spellings inside an HTML block comment are literal, and
-                # comment spellings inside a fence cannot outlive that fence.
-                outside.append(False)
-                comment = "-->" not in line
-            elif re.match(r"^ {0,3}<(?:/?[A-Za-z][A-Za-z0-9-]*(?:[\s\ufeff/>]|$)|[!?])", line):
-                # Renderer whitespace includes Unicode spaces and BOM; a tag
-                # must not reveal fence spellings that its HTML block keeps literal. Refuse
-                # unsupported input before it can hide standing content.
+            # Renderer whitespace includes Unicode spaces and BOM; a tag
+            # must not reveal fence spellings that its HTML block keeps literal. Refuse
+            # unsupported input before it can hide standing content.
+            if kind != COMMENT and re.match(
+                r"^ {0,3}<(?:/?[A-Za-z][A-Za-z0-9-]*(?:[\s\ufeff/>]|$)|[!?])", line
+            ):
                 raise ValueError(
                     "unsupported raw HTML tag line; wrap HTML in a fenced code block "
                     "before archiving"
                 )
-            elif match and (match[1][0] == "~" or "`" not in match[2]):
-                fence = match[1]
-                outside.append(False)
-            else:
-                outside.append(True)
-    if fence or comment:
+        outside.append(not inside and kind not in (FENCE, COMMENT))
+    if scanner.open:
         # Prepending an unfinished literal would absorb existing history entries.
         # Closing it on the caller's behalf would change the moved content.
         raise ValueError("unterminated literal block; close fences and HTML block comments before archiving")
