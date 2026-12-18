@@ -2372,6 +2372,8 @@ def test_repo_only_paths_are_hashed_but_not_offered_to_an_adopter(tmp_path):
         "docs/agentic-dev-kit/skill-routing/cases.json",
         "scripts/tests/test_lite_profile_docs.py",
         "scripts/tests/test_kit_doctor_upgrade_lite.py",
+        "scripts/tests/test_kit_doc_budgets.py",
+        "config/kit-doc-budgets.yaml",
     }
     assert {
         rel for rel, role in kit_doctor.KIT_OWNED if role == kit_doctor.REPO_ONLY_ROLE

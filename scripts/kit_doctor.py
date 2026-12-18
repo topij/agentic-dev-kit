@@ -444,6 +444,7 @@ KIT_OWNED: tuple[tuple[str, str], ...] = (
     ("scripts/tests/test_subprocess_runner.py", "test"),
     ("scripts/tests/test_process_group_stop.py", "test"),
     ("scripts/tests/test_live_validation_bundle.py", REPO_ONLY_ROLE),
+    ("scripts/tests/test_kit_doc_budgets.py", REPO_ONLY_ROLE),
     ("scripts/tests/test_make_lint.py", REPO_ONLY_ROLE),
     ("scripts/tests/test_runtime_parity_matrix.py", REPO_ONLY_ROLE),
     ("scripts/tests/test_runtime_smoke.py", REPO_ONLY_ROLE),
@@ -553,6 +554,10 @@ KIT_OWNED: tuple[tuple[str, str], ...] = (
     ("docs/agentic-dev-kit/live-validation-evidence.md", REPO_ONLY_ROLE),
     ("docs/agentic-dev-kit/review-eval/reviewer-eval.md", REPO_ONLY_ROLE),
     ("docs/agentic-dev-kit/review-eval/cases.yaml", REPO_ONLY_ROLE),
+    # The kit's own workflow line budgets (step 5a), read only by the repo-only
+    # test_kit_doc_budgets.py. Registered so a template copy that deletes it, as
+    # the README says, is an incomplete kit tree rather than a broken one.
+    ("config/kit-doc-budgets.yaml", REPO_ONLY_ROLE),
     ("docs/agentic-dev-kit/skill-routing/cases.json", REPO_ONLY_ROLE),
     # The lite profile's workflows (#1320). Role `lite`: a lite install takes them,
     # and a full install reports them `outside-profile` rather than offering them,

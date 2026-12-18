@@ -18,6 +18,10 @@
     ".gitignore"
   ],
   "files": {
+    "config/kit-doc-budgets.yaml": {
+      "role": "repo-only",
+      "sha256": "edd8feae4ad127e982b7f14814a5462b1f4f9f355c98a5bae4870c0c5e1f8585"
+    },
     "docs/agentic-dev-kit/adopting-into-a-linted-repo.md": {
       "role": "doctrine",
       "sha256": "c6c74e8cc3f80fe7ce6d88b34845e627a3800bc6c8cca10f57692fece4d16eab"
@@ -28,7 +32,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "0cab839d94b8f1ca80bbbf7ff82c6be4498096963563f884cda4af2b72bf5093"
+      "sha256": "27a3bee77e1674e203ecee7bf3a200739acf95c75e3a5e793d407471f637e4cb"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -270,7 +274,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "7df494657a5696a41694cc7575be27a4c2b638a82d27c93ec6466755f4dea538"
+      "sha256": "bc2b56b3d7c25c8e9c733dbf32d7c142166a1341ab01977622a8f54ddcdc9350"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -843,9 +847,13 @@
       "role": "test",
       "sha256": "ca32694f7a59ac90b7e90834302002db912964347b0a06676e9f6a1e79de3cef"
     },
+    "scripts/tests/test_kit_doc_budgets.py": {
+      "role": "repo-only",
+      "sha256": "700731101c2083afdef71d65ac6d4d01ac0323e6246e4c15300770b4c6c9e11a"
+    },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",
-      "sha256": "f9cde08f539a16e5da7907c656132aaedda16d2e1f4ddcfe00666ff92c643d08"
+      "sha256": "15cfb3cddfdb7043d693afcd15e85c17902f877bf5395698504d60531dc560d2"
     },
     "scripts/tests/test_kit_doctor_upgrade_lite.py": {
       "role": "repo-only",

@@ -1,0 +1,73 @@
+# Line budgets for the kit's own workflow documents (step 5a of
+# saved_plans/kit-assessment_2026-11-12.md). Each budget was set at the document's
+# length when it was added, so any growth fails `make test`
+# (scripts/tests/test_kit_doc_budgets.py runs check_doc_budget.py --strict on this file).
+#
+# This file, not `doc_budgets` in config/dev-model.yaml: that list reaches adopters
+# (the template and /adopt). There, a workflow they do not have makes the check
+# exit 2, and a kit upgrade that lengthens a workflow would warn them about a file
+# the kit owns. Only the kit repo's own test reads this file.
+#
+# Every Markdown file (.md, any case) under docs/agentic-dev-kit/workflows/ and
+# docs/agentic-dev-kit/lite/ is covered, at any depth. The lite adapter SKILL.md
+# files under lite/adapters/ are not:
+# they are thin bindings, and growth belongs in the documents they point at. The test
+# also fails when a covered document has no entry here, or an entry has no document.
+#
+# To shorten a document, move incident history and editor notes into a
+# `-evidence.md` companion, which then needs its own entry. Lower the shortened
+# document's budget to its new length in the same pull request: the test does not
+# check this, so a budget left high is headroom nobody chose. Raise a budget only on
+# purpose, in the pull request that needs it, and say why there.
+doc_budgets:
+  - path: docs/agentic-dev-kit/lite/lite-review.md
+    budget: 269
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/lite/lite-session-start.md
+    budget: 386
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/lite/lite-wrap-up.md
+    budget: 411
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/adopt.md
+    budget: 951
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/parallel-headless.md
+    budget: 610
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/parallel.md
+    budget: 538
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/post-merge-systemize.md
+    budget: 731
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/pr-watch.md
+    budget: 657
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/pr-watch/report-fields.md
+    budget: 497
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/session-start.md
+    budget: 613
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/triage-friction-log.md
+    budget: 541
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/triage-friction-log/engine-cli.md
+    budget: 313
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/triage-friction-log/finalize.md
+    budget: 262
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/triage-friction-log/recovery.md
+    budget: 587
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/triage-friction-log/state-schema.md
+    budget: 380
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/upgrade.md
+    budget: 1568
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"
+  - path: docs/agentic-dev-kit/workflows/wrap-up.md
+    budget: 789
+    remedy: "move incident history and editor notes into a -evidence.md companion, or shorten the text; raise the budget only on purpose, in the pull request that needs it"

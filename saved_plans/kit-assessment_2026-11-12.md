@@ -506,7 +506,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   The operator holds the signing key and review evidence and reads each lane PR
   before merging. The kit's own handoff carries this operating decision.
 
-- **D3. A LOW review finding is not ticketed until it recurs: yes, as a trial.** It is
+- **D3. A LOW review finding is not ticketed until it recurs: yes, as a trial, kept on 2026-12-18.** It is
   recorded in the pull request's typed disposition and nowhere else, and becomes a
   ticket on its second occurrence. `post-merge-systemize` already reads typed
   disposition lines from merged pull requests, so the recurrence has a reader when
@@ -539,6 +539,13 @@ that wrote this document, taking the recommendation given for each, except D4: i
   earlier is not the result. Both reads count only items stamped before one cutoff,
   the UTC time the first of the two reads started, and the result states that cutoff:
   a read taken during 2026-12-13 counts that day only up to the cutoff.
+
+  **Judged on 2026-12-18 by the operator: D3 stays.** The inputs and the decision are on
+  #1584 (comment of 2026-12-18). No run found a LOW recorded on two or more pull requests
+  that still owed a ticket. The record route was used on safety-critical pull requests, which the rule
+  excludes (#1584 lists them), so #1602, filed that day, asks `pr_watch --record-review`
+  to refuse it there. Ruling 1 of step 8 was due for revisit with this judgement; as of 2026-12-18
+  the operator had not ruled on it.
 - **D4. Whether the full profile is meant for repositories other than the author's:
   no, decided on 2026-11-25.** The full profile is for this repository and
   `in-parallel-oy/cs-toolkit`, on Claude Code and Codex. The operator's other
@@ -747,6 +754,11 @@ that wrote this document, taking the recommendation given for each, except D4: i
 
 - **5a. Budgets and evidence companions for workflows** `[M · standard · cloud]`. Add
   each workflow to `doc_budgets` at its current length, so that growth trips the wire.
+  On 2026-12-18 the operator chose a kit-only file instead, `config/kit-doc-budgets.yaml`,
+  which a kit-repo test checks under `--strict`. `doc_budgets` reaches adopters, where a
+  workflow they lack makes the check exit 2 and a kit upgrade would warn about kit-owned
+  files. The lite adapter `SKILL.md` files are left out. When a companion shortens a
+  workflow, its pull request lowers that budget to the new length.
   Then move incident history and editor notes to `-evidence.md` companions, a workflow
   per pull request, starting with `session-start.md`, `adopt.md` and `upgrade.md`.
   **Tickets:** none filed.
@@ -861,7 +873,8 @@ go-ahead, ticket by ticket.
   tickets, and the operator ruled, on that date:
 
   1. The test stays out of review findings for now. Revisit when the D3 trial is judged
-     on 2026-12-13.
+     on 2026-12-13. The trial was judged on 2026-12-18 (D3); as of that date this ruling
+     had not been revisited.
   2. A failure observed only in `topij/OpenKitchen` counts when it is in an engine or
      workflow this repository or `cs-toolkit` also runs. Tickets about OpenKitchen's own
      old-install migration are held until it moves to lite, then retired: #988, #989 and

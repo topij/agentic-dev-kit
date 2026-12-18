@@ -1509,8 +1509,8 @@ a recurrence further apart than
 lowest-severity pull requests first when it caps at
 `systemize.max_findings_prs_per_run`, so a run whose report lists omitted pull
 requests says that their recorded findings were not clustered. The record route
-began as a one-month trial in the kit's own repository (the plan's decision D3),
-whose living handoff schedules the trial's runs and its judgement.
+began as a one-month trial in the kit's own repository (the plan's decision D3).
+The operator kept it on 2026-12-18 (#1584).
 
 Check for a valid full-review parent before committing a LOW-only repair. If no
 composable parent exists, defer the finding by the record or ticket route; do not
