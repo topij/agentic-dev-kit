@@ -20,7 +20,7 @@
   "files": {
     "config/kit-doc-budgets.yaml": {
       "role": "repo-only",
-      "sha256": "1d7ebdbc57f33ab95849548f2273d8eda9baf93ba9f30f2eef81baca54ff5cb4"
+      "sha256": "edd8feae4ad127e982b7f14814a5462b1f4f9f355c98a5bae4870c0c5e1f8585"
     },
     "docs/agentic-dev-kit/adopting-into-a-linted-repo.md": {
       "role": "doctrine",
@@ -849,7 +849,7 @@
     },
     "scripts/tests/test_kit_doc_budgets.py": {
       "role": "repo-only",
-      "sha256": "741594c231494ec59250256a5e9c212408686336bfd2c7938a621eb32c9ebcb5"
+      "sha256": "7ae72f2e9b5434f47fdbe4da0fb9125914f26d721bcd6fb4bcedaa88055aaecb"
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",

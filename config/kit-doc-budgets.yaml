@@ -8,8 +8,9 @@
 # exit 2, and a kit upgrade that lengthens a workflow would warn them about a file
 # the kit owns. Only the kit repo's own test reads this file.
 #
-# Every *.md under docs/agentic-dev-kit/workflows/ and docs/agentic-dev-kit/lite/ is
-# covered, at any depth. The lite adapter SKILL.md files under lite/adapters/ are not:
+# Every Markdown file (.md, any case) under docs/agentic-dev-kit/workflows/ and
+# docs/agentic-dev-kit/lite/ is covered, at any depth. The lite adapter SKILL.md
+# files under lite/adapters/ are not:
 # they are thin bindings, and growth belongs in the documents they point at. The test
 # also fails when a covered document has no entry here, or an entry has no document.
 #

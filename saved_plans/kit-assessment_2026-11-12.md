@@ -506,7 +506,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   The operator holds the signing key and review evidence and reads each lane PR
   before merging. The kit's own handoff carries this operating decision.
 
-- **D3. A LOW review finding is not ticketed until it recurs: yes, as a trial.** It is
+- **D3. A LOW review finding is not ticketed until it recurs: yes, as a trial, kept on 2026-12-18.** It is
   recorded in the pull request's typed disposition and nowhere else, and becomes a
   ticket on its second occurrence. `post-merge-systemize` already reads typed
   disposition lines from merged pull requests, so the recurrence has a reader when
@@ -541,10 +541,10 @@ that wrote this document, taking the recommendation given for each, except D4: i
   a read taken during 2026-12-13 counts that day only up to the cutoff.
 
   **Judged on 2026-12-18 by the operator: D3 stays.** The inputs and the decision are on
-  #1584 (comment of 2026-12-18). No LOW was recorded on two or more pull requests in any
-  run. The record route was used on safety-critical pull requests, which the rule
-  excludes (#1584 lists them), so #1602 makes `pr_watch --record-review` refuse it
-  there. Ruling 1 of step 8 was due for revisit with this judgement; as of 2026-12-18
+  #1584 (comment of 2026-12-18). No run found a LOW recorded on two or more pull requests
+  that still owed a ticket. The record route was used on safety-critical pull requests, which the rule
+  excludes (#1584 lists them), so #1602, filed that day, asks `pr_watch --record-review`
+  to refuse it there. Ruling 1 of step 8 was due for revisit with this judgement; as of 2026-12-18
   the operator had not ruled on it.
 - **D4. Whether the full profile is meant for repositories other than the author's:
   no, decided on 2026-11-25.** The full profile is for this repository and
