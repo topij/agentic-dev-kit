@@ -745,7 +745,7 @@
     },
     "scripts/runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "d17e9e23d4d67aeaa4cd0e671150ebe02fcb0528851c8a9357c503cae9b34328"
+      "sha256": "595fd5b0ba5a9a2a21ac07cb75990abaac78fc5b37e1d7a2c8335272adb856a3"
     },
     "scripts/session_cleanup.py": {
       "role": "engine",
@@ -937,7 +937,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "7ecc2298d66a83cb7871d2802c3467dd7ae01ddede82792b8627c503f9b2c06a"
+      "sha256": "6af30255c00fc6dcb46186bcd688509e9053ed229d026e4b7b4017e0e528a25b"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",
