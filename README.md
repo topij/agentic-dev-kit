@@ -41,8 +41,9 @@ point `handoff`, `handoff_history`, `friction_log` and `friction_log_archive` at
 your project's records. To use the shipped skeletons, choose `docs/handoff.md`,
 `docs/handoff-history.md`, `docs/friction-log.md` and `docs/friction-log-archive.md`.
 Use the same file and archive names in the matching `doc_budgets` entries.
-Delete `config/kit-doc-budgets.yaml`: it budgets the kit's own workflow
-documents, and a later kit upgrade that lengthens one would fail its test.
+Delete `config/kit-doc-budgets.yaml` and `scripts/tests/test_kit_doc_budgets.py`:
+they budget the kit's own workflow documents, and a later kit upgrade that lengthens
+one would fail that test.
 Set `tracker.project_name` and `tracker.url` to your project, or clear both
 and select the `none` backend if you have no tracker. The installer uses existing
 values as prompt defaults. These settings determine which work and issue board

@@ -20,7 +20,7 @@
   "files": {
     "config/kit-doc-budgets.yaml": {
       "role": "repo-only",
-      "sha256": "60372a700b6d9d66e31ea4feb2f0eeae585abbeb739a50c5e9a511ccbfb3d9b0"
+      "sha256": "1d7ebdbc57f33ab95849548f2273d8eda9baf93ba9f30f2eef81baca54ff5cb4"
     },
     "docs/agentic-dev-kit/adopting-into-a-linted-repo.md": {
       "role": "doctrine",
@@ -32,7 +32,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "0cab839d94b8f1ca80bbbf7ff82c6be4498096963563f884cda4af2b72bf5093"
+      "sha256": "27a3bee77e1674e203ecee7bf3a200739acf95c75e3a5e793d407471f637e4cb"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -849,7 +849,7 @@
     },
     "scripts/tests/test_kit_doc_budgets.py": {
       "role": "repo-only",
-      "sha256": "2992ba799f86f5db1ddb0bb5b2b3c02abcc48d8125ceb63c8b8ece93b6b5a3a6"
+      "sha256": "741594c231494ec59250256a5e9c212408686336bfd2c7938a621eb32c9ebcb5"
     },
     "scripts/tests/test_kit_doctor.py": {
       "role": "test",

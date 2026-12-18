@@ -8,15 +8,16 @@
 # exit 2, and a kit upgrade that lengthens a workflow would warn them about a file
 # the kit owns. Only the kit repo's own test reads this file.
 #
-# The shared workflows, their subdirectory companions and the lite documents are
-# covered. The lite adapter SKILL.md files are not: they are thin bindings, and
-# growth belongs in the documents they point at. The test also fails when a
-# document under those paths has no entry here.
+# Every *.md under docs/agentic-dev-kit/workflows/ and docs/agentic-dev-kit/lite/ is
+# covered, at any depth. The lite adapter SKILL.md files under lite/adapters/ are not:
+# they are thin bindings, and growth belongs in the documents they point at. The test
+# also fails when a covered document has no entry here, or an entry has no document.
 #
 # To shorten a document, move incident history and editor notes into a
-# `-evidence.md` companion, then lower its budget to the new length in the same
-# pull request. Raise a budget only on purpose, in the pull request that needs it,
-# and say why there.
+# `-evidence.md` companion, which then needs its own entry. Lower the shortened
+# document's budget to its new length in the same pull request: the test does not
+# check this, so a budget left high is headroom nobody chose. Raise a budget only on
+# purpose, in the pull request that needs it, and say why there.
 doc_budgets:
   - path: docs/agentic-dev-kit/lite/lite-review.md
     budget: 269
