@@ -416,8 +416,9 @@ comments, and nothing after a `-->` opens a fence. A fence or comment left unclo
 to the end of the comment body. This follows CommonMark 0.31 for those cases and
 differs from it elsewhere, as the module's docstring lists, because list items and
 other containers are not modelled: a line indented four or more spaces is read, not
-taken as indented code, so a fence indented that far opens nothing, even under a nested
-list marker; a fence opened in a list item's continuation with no marker of its own, or
+taken as indented code, so a fence indented that far from the line's start opens
+nothing, even under a nested list marker, while a fence after a list marker opens however
+many spaces precede it; a fence opened in a list item's continuation with no marker of its own, or
 a comment opened in a list item, does not end with the item; a `<!--` in the middle of
 a line hides what follows it even when no `-->` comes; and block quotes, other HTML
 blocks and link reference definitions are not modelled. Each of these can hide a line

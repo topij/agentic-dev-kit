@@ -648,6 +648,13 @@ def test_clean_case_findings_are_counted_even_unnumbered(report, count) -> None:
     # A comment's lines are not headings, and a fence spelled in one opens nothing.
     ("<!--\n## Verified clean\n-->\nbug.py:2 divides by zero", True),
     ("<!--\n```\n-->\n## Verified clean\n- bug.py:2 cleared", False),
+    # A fence ending opens a paragraph, so a finding after it leaves the cleared
+    # section (#1598's round-3 F3, M17): at a closer, and at a line left of a list
+    # item's column after a blank line inside the item's fence.
+    ("## Verified clean\n```\nx\n```\nF1 HIGH bug.py:2 divides by zero", True),
+    ("## Verified clean\n- ```\n\nF1 HIGH bug.py:2 divides by zero", True),
+    # An unclosed comment that starts its line runs to the end: no heading after it.
+    ("<!--\n## Verified clean\n- bug.py:2 cleared", True),
     # A `<!--` in the middle of a line hides nothing here (#1598's F5, E3).
     ("note <!-- x\n## Verified clean\n- bug.py:2 cleared", False),
 ])

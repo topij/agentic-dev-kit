@@ -213,3 +213,9 @@ def test_archive_plan_sessions_reports_a_missing_config_instead_of_crashing(tmp_
 def test_an_html_comment_line_is_not_refused_as_a_raw_tag(lines, outside) -> None:
     """A line that opens a comment is the scanner's, not the raw-HTML refusal's (#1598's F5, A1)."""
     assert _load_archive()._outside_fences(lines) == outside
+
+
+def test_a_mid_line_comment_opener_hides_no_standing_section() -> None:
+    """Only a comment that starts its line counts here (#1598's round-3 F3, M20)."""
+    lines = ["a <!-- b\n", "## Session 2026-01-01\n", "-->\n", "## Standing\n"]
+    assert _load_archive()._outside_fences(lines) == [True, True, True, True]

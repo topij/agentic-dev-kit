@@ -74,6 +74,8 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
     ("10. ```\n    x\n        ```\ny", "FFFT"),
     ("- item\n\n  ```\n  x\n  ```\ny", "TTFFFT"),
     ("-\t```\n    x\n    ```\ny", "FFFT"),
+    # A tab after the marker reaches column 4, so a two-space line is left of it.
+    ("-\t```\n  x", "FT"),
     ("-     ```\nx", "FT"),
     ("text\n2. ```\nx", "TFT"),
     ("- - -\n    ```", "TT"),

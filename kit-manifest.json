@@ -116,7 +116,7 @@
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
-      "sha256": "2efc994562d3444821adf394441215aa0ef3668324e044359d7dad6506208e69"
+      "sha256": "7a2ca02e8f5b1f8cdae71e0f5799ea9767d516a1a24bfa1da3c69134465e8662"
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
@@ -412,7 +412,7 @@
         "scripts/lib/systemize/normalize.py"
       ],
       "role": "engine",
-      "sha256": "6e29da9590e921a8d4d38bfe5868c2cab473cb480fc1a780b9ab4dc9531ff782"
+      "sha256": "220e70c613a9289c4b736f29a46696181a0b8dfe74ed5a8a8a5e8802f2435074"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -591,7 +591,7 @@
         "scripts/lib/systemize/digest.py"
       ],
       "role": "engine",
-      "sha256": "966eceb36aace8bd7b09d70df721992d5f8656db96054f182f8e28e486ac5bcb"
+      "sha256": "eb1cd2486f36a8cb11cf6c8e607b1135f96702454bb82f6fac3f67b85c33aa12"
     },
     "scripts/lib/triage/__init__.py": {
       "role": "engine",
@@ -737,7 +737,7 @@
     },
     "scripts/review_eval.py": {
       "role": "repo-only",
-      "sha256": "9e418b97f57ea184476b5d13b9f6969f7ec467aa16b7f17ef86363f6d2daf419"
+      "sha256": "a084b60d3eeea729553bc22321088ebe7cac766c0fcb30c89c3be84916a0c05e"
     },
     "scripts/run_installed_tests.py": {
       "role": "engine",
@@ -813,7 +813,7 @@
     },
     "scripts/tests/test_archive_plan_sessions.py": {
       "role": "test",
-      "sha256": "832ab25d0c16308d5ac60abde984e6f0d29d9e9ad315b5798cedd56f4cbf4b98"
+      "sha256": "76b9fff07d8162839e3de2bd7faf2ac879b8bd6769562cccbe571b34ef4e86d2"
     },
     "scripts/tests/test_check_doc_budget.py": {
       "role": "test",
@@ -881,7 +881,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "c7555bf6a8ee239e1a65b211977a0ddf9e033ffb6249aae9456728c992231de5"
+      "sha256": "18ab98947c35041c596bc1709729689c713343b89a8e9a108dbb2162ac669f71"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -929,7 +929,7 @@
     },
     "scripts/tests/test_review_eval.py": {
       "role": "repo-only",
-      "sha256": "4f7b01d3ba4fdde6a983500bd648023520e0e8eb3954ae6da50e1078026101ed"
+      "sha256": "c74901192d55b9ed15c34bc138db5b3e8cbe08c81180e6fddfdb06cff1108d60"
     },
     "scripts/tests/test_runtime_parity_matrix.py": {
       "role": "repo-only",

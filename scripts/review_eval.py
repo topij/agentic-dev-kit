@@ -258,7 +258,9 @@ def findings_text(report: str) -> str:
     own line. A cited line the lens cleared is then neither a hit nor a false alarm,
     and a finding listed after such a section without a heading of its own is kept.
     Fenced code is never a heading, and neither is a line of a comment that
-    starts its line.
+    starts its line; such a comment left unclosed runs to the end of the report,
+    so no heading after it is read. A line after a blank line, or the first line
+    after a fence or such a comment, opens a paragraph.
     """
     kept, cut, blank = [], False, True
     scanner = Scanner(inline_comments=False)
@@ -275,7 +277,9 @@ def findings_text(report: str) -> str:
             drop = True
         elif blank and _FINDING_NUMBER.match(text):
             cut = False
-        blank = not scanner.open and not text.strip()
+        # A fence or comment ending, whether at its closer or at a line left of a
+        # list item's column, starts a new block, as a blank line does.
+        blank = not text.strip() or kind in (FENCE, COMMENT)
         if not (cut or drop):
             kept.append(line)
     return "".join(kept)

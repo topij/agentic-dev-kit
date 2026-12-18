@@ -22,7 +22,9 @@ Where this differs from CommonMark 0.31, on purpose (#1171, #1598's review),
 list items and the other containers are not modelled:
 
 * a line indented four or more spaces is read as text, not as indented code,
-  and a fence indented that far opens nothing, even under a nested list marker;
+  and a fence indented that far from the line's start opens nothing, even under
+  a nested list marker; after a list marker, though, a fence opens however many
+  spaces precede it, where CommonMark reads five or more as indented code;
 * a fence opened in a list item's continuation, with no marker on its own line,
   has content column 0, so it does not end with the item;
 * a comment opened in a list item runs to its ``-->`` past the item's end;
@@ -60,8 +62,7 @@ class Line(NamedTuple):
 
     ``kind`` is where the line sits. A ``COMMENT`` line opens a comment at its
     start or continues one. ``visible`` is the part of the line outside every
-    fence, comment and indented code block. ``delimiter`` marks a fence's opening
-    or closing line.
+    fence and comment. ``delimiter`` marks a fence's opening or closing line.
     """
 
     kind: str

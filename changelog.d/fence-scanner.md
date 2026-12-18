@@ -18,7 +18,8 @@ more closely for the cases #1171 lists, and differs where `post-merge-systemize.
   from the first non-blank line left of its content column, which ends it as CommonMark
   ends the item, unless that line opens a fence or comment.
 - Unchanged: a line indented four or more spaces is read (it is not taken as indented
-  code), and a fence indented that far opens nothing.
+  code), a fence indented that far from the line's start opens nothing, and a fence
+  after a list marker opens however many spaces precede it.
 
 Do nothing for the comments `pr_watch.py --record-review --disposition` posts with
 findings as unindented lines. `archive_plan_sessions.py` reads documents as before.

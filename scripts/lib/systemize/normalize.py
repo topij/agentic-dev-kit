@@ -156,7 +156,7 @@ STANCES = ("accept", "dispute-evidence", "dispute-concern")
 
 
 def unfenced(prose: str) -> str:
-    """``prose`` without its fenced blocks, indented code and HTML comments.
+    """``prose`` without its fenced blocks and HTML comments.
 
     ``markdown_fences`` says which lines those are; an unclosed fence or comment
     runs to the end.
