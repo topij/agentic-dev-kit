@@ -407,17 +407,23 @@ line and in linear time. A fence is three or more backticks or tildes, at most t
 spaces in, optionally behind list markers; a backtick fence with a backtick after the
 run opens nothing. It closes on a run of the same character, at least as long, with
 nothing after it, at most three spaces past the opener's content column (the column
-after its list markers, or 0); a closer deeper than that or left of that column is
-content. A `<!--` in a fence's opening line is part of that line, `<!-->` and `<!--->`
-are whole comments, and nothing after a `-->` opens a fence. A fence or comment left
-unclosed runs to the end of the comment body. This follows CommonMark 0.31 for those
-cases and differs from it elsewhere, as the module's docstring lists: list items are
-not containers, so a fence opened in one runs past the item's end to its closer; a
-line indented four or more spaces is read, not taken as indented code, so a fence
-indented that far opens nothing; a `<!--` in the middle of a line hides what follows
-it even when no `-->` comes; and block quotes, other HTML blocks and link reference
-definitions are not modelled. Write disposition lines unindented, outside lists, as
-`pr_watch.py --record-review --disposition` posts them.
+after its list markers, or 0); a closer deeper than that is content. A fence opened
+behind list markers also ends, as CommonMark ends its list item, at the first non-blank
+line left of its content column, and that line is read afresh: as text, or as a fence
+or comment that opens. A
+`<!--` in a fence's opening line is part of that line, `<!-->` and `<!--->` are whole
+comments, and nothing after a `-->` opens a fence. A fence or comment left unclosed runs
+to the end of the comment body. This follows CommonMark 0.31 for those cases and
+differs from it elsewhere, as the module's docstring lists, because list items and
+other containers are not modelled: a line indented four or more spaces is read, not
+taken as indented code, so a fence indented that far opens nothing, even under a nested
+list marker; a fence opened in a list item's continuation with no marker of its own, or
+a comment opened in a list item, does not end with the item; a `<!--` in the middle of
+a line hides what follows it even when no `-->` comes; and block quotes, other HTML
+blocks and link reference definitions are not modelled. Each of these can hide a line
+CommonMark shows, and each can also read a line CommonMark hides, because one delimiter
+read differently leaves the lines after it out of step. Write disposition lines
+unindented, outside lists, as `pr_watch.py --record-review --disposition` posts them.
 
 A disposition's addressed state is its stance, under the same rule thread resolution
 follows: evidence the author answered the finding on the pull request. `accept` and

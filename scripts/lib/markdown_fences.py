@@ -10,19 +10,32 @@ The one scanner behind the engines that must not read a quotation as content
   the opener.
 * It closes on a run of the same character, at least as long, with only spaces
   or tabs after it, indented at most three spaces past the opener's content
-  column (the column after its list markers, or 0). A closer deeper than that,
-  or left of that column, is content.
+  column (the column after its list markers, or 0). A closer deeper than that
+  is content.
+* A fence opened behind list markers also ends, as CommonMark ends its list item,
+  at the first non-blank line left of its content column. That line is read
+  afresh: it may be text, or open a fence or a comment.
 * ``<!-->`` and ``<!--->`` are complete comments. Text after a comment's ``-->``
   never opens a fence.
 
-Where this differs from CommonMark 0.31, on purpose (#1598's review): list items
-are not modelled as containers, so a fence opened in a list item runs to its
-closer even past the item's end, and a comment runs to its ``-->``; a line
-indented four or more spaces is read as text, not as indented code; block quotes
-(an opener behind ``>`` is ordinary text), HTML blocks other than comments and
-link reference definitions are not modelled. Each of these hides a line
-CommonMark would show, or shows a line CommonMark would show too, except the
-indented-code case, which shows a line CommonMark would quote.
+Where this differs from CommonMark 0.31, on purpose (#1171, #1598's review),
+list items and the other containers are not modelled:
+
+* a line indented four or more spaces is read as text, not as indented code,
+  and a fence indented that far opens nothing, even under a nested list marker;
+* a fence opened in a list item's continuation, with no marker on its own line,
+  has content column 0, so it does not end with the item;
+* a comment opened in a list item runs to its ``-->`` past the item's end;
+* with ``inline_comments`` a ``<!--`` in the middle of a line opens a comment,
+  which CommonMark reads as text;
+* an opener behind ``>`` is ordinary text, and HTML blocks other than comments
+  and link reference definitions are not modelled, so a fence spelled inside
+  one opens.
+
+Each of these can hide a line CommonMark would show, and each can also show a
+line CommonMark would hide: a delimiter the scanner and CommonMark read
+differently leaves them out of step for the lines after it. Write lines that
+must not be misread unindented, outside lists, quotes and HTML.
 """
 
 from __future__ import annotations
@@ -119,7 +132,14 @@ class Scanner:
                           and len(closer[1]) >= len(self._fence))
             if closed:
                 self._fence = ""
-            return Line(FENCE, "", closed)
+                return Line(FENCE, "", True)
+            # A non-blank line left of a list item's content column ends the item,
+            # and with it the item's fence: a fence has no lazy continuation. It is
+            # read below afresh, so one that opens a fence or a comment hides the
+            # lines after it (#1598's round-2 F1).
+            if indent >= self._base or not expanded.strip():
+                return Line(FENCE, "", False)
+            self._fence = ""
 
         if self._comment:
             if self._inline:

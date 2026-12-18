@@ -10,10 +10,13 @@ more closely for the cases #1171 lists, and differs where `post-merge-systemize.
 `digest_merged_prs.py --verify` on the same comments.
 
 - Newly not read: a line after a closing fence indented more than three spaces past the
-  opener's content column, or left of it (the fence is still open); a line in a fence
-  behind a nested list marker; a line after a list item's fence that is never closed.
+  opener's content column (the fence is still open); a line after a fence line left of a
+  list item fence's content column, which ends that fence and opens its own; a line in a
+  fence behind a nested list marker.
 - Newly read: a line after a fence whose opening line holds `<!--`, after `<!-->` or
-  `<!--->`, and after ` ``` ` text that follows a `-->`.
+  `<!--->`, and after ` ``` ` text that follows a `-->`; and a list item fence's lines
+  from the first non-blank line left of its content column, which ends it as CommonMark
+  ends the item, unless that line opens a fence or comment.
 - Unchanged: a line indented four or more spaces is read (it is not taken as indented
   code), and a fence indented that far opens nothing.
 

@@ -61,22 +61,33 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
     ("  ```\nx\n```", "FFF"),
     ("\t```\nx", "TT"),
     ("text\n```\nx\n```", "TFFF"),
-    # List markers: the opener's content column bounds the closer. Items are not
-    # containers, so a fence runs past its item to its closer (hides, never shows).
+    # List markers: the opener's content column bounds the closer, and the first
+    # non-blank line left of it ends the fence, as CommonMark ends the item.
     ("- ```\n  x\n  ```\ny", "FFFT"),
     ("- ```\n\n  x\n  ```\ny", "FFFFT"),
-    ("- ```\n  x\ny", "FFF"),
+    ("- ```\n  x\ny", "FFT"),
     ("- ```\n  x\n```\ny", "FFFF"),
-    ("- ```\n- y", "FF"),
+    ("- ```\n- y", "FT"),
     ("- - ````\n    x\n    ````\ny", "FFFT"),
-    ("- - ````\n  x", "FF"),
+    ("- - ````\n  x", "FT"),
     ("10. ```\n    x\n    ```\ny", "FFFT"),
-    ("10. ```\n    x\n        ```\ny", "FFFF"),
+    ("10. ```\n    x\n        ```\ny", "FFFT"),
     ("- item\n\n  ```\n  x\n  ```\ny", "TTFFFT"),
     ("-\t```\n    x\n    ```\ny", "FFFT"),
-    ("-     ```\nx", "FF"),
-    ("text\n2. ```\nx", "TFF"),
+    ("-     ```\nx", "FT"),
+    ("text\n2. ```\nx", "TFT"),
     ("- - -\n    ```", "TT"),
+    # The line that ends a list item's fence is read afresh, so a fence or
+    # comment it opens hides the lines after it (#1598's round-2 F1).
+    ("- ```\n~~~\nS1\n  ```\nS2", "FFFFF"),
+    ("* ```\n````\n<!--\n   ```\nS4", "FFFFF"),
+    ("* ```\n```\nx\n```\ny", "FFFFT"),
+    ("- ```\n- ~~~\n  x\n  ~~~\ny", "FFFFT"),
+    ("- ```\n- ~~~\nx\n~~~\ny", "FFTFF"),
+    ("- - ```\n  ~~~\nx\n  ~~~\ny", "FFFFT"),
+    ("- ```\n``` a`b\nx\n  ```\ny", "FTTFF"),
+    ("- ```\n\n  x\n\n```\ny", "FFFFFF"),
+    ("- ```\n<!--\nx\n  ```\ny", "FCCCC"),
     # #1598's adversarial F1: an empty item before a fence.
     ("\n-\n\n  ```\nquoted\n```\nafter", "TTTFFFT"),
     ("-\n\n    x", "TTT"),
@@ -103,6 +114,12 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
 ])
 def test_each_line_is_text_fence_or_comment(document, kinds) -> None:
     assert _kinds(document) == kinds
+
+
+def test_a_fence_opened_left_of_a_list_fence_is_its_own_delimiter() -> None:
+    lines = scan(["- ```", "~~~", "x", "~~~", "y"])
+    assert [line.delimiter for line in lines] == [True, True, False, True, False]
+    assert lines[-1].kind == TEXT
 
 
 @pytest.mark.parametrize("line, visible, carries", [

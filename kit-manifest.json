@@ -116,7 +116,7 @@
     },
     "docs/agentic-dev-kit/workflows/post-merge-systemize.md": {
       "role": "workflow",
-      "sha256": "b589760b99a65a7de25797c177fd07a1fc1a37f586a708e6e652625fdf51e446"
+      "sha256": "2efc994562d3444821adf394441215aa0ef3668324e044359d7dad6506208e69"
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
@@ -412,7 +412,7 @@
         "scripts/lib/systemize/normalize.py"
       ],
       "role": "engine",
-      "sha256": "46393716106b294553b21b2ba799123fafacacf54c69594e00ae389d10ed6d99"
+      "sha256": "6e29da9590e921a8d4d38bfe5868c2cab473cb480fc1a780b9ab4dc9531ff782"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -881,7 +881,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "5daec4190a5967eaa4e11842362f249ddc1d63d32a7b2cd194bea2ea7ea43abf"
+      "sha256": "c7555bf6a8ee239e1a65b211977a0ddf9e033ffb6249aae9456728c992231de5"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -969,7 +969,7 @@
     },
     "scripts/tests/test_systemize_digest.py": {
       "role": "test",
-      "sha256": "11856042ab42a9bd4f8dc0013b14f6d5a4903968acf06b39ac796a1c541d94a9"
+      "sha256": "636d7aee5632dd614143b683cc7e72f12f7a554b4250dedb4113b18a1e0165d9"
     },
     "scripts/tests/test_systemize_engines.py": {
       "role": "test",
