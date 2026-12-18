@@ -22,7 +22,7 @@ Where this differs from CommonMark 0.31, on purpose (#1171, #1598's review),
 list items and the other containers are not modelled:
 
 * a line indented four or more spaces is read as text, not as indented code,
-  and a fence indented that far opens nothing, even under a nested list marker;
+  and a fence indented that far opens nothing;
 * a fence opened in a list item's continuation, with no marker on its own line,
   has content column 0, so it does not end with the item;
 * a comment opened in a list item runs to its ``-->`` past the item's end;
@@ -133,11 +133,12 @@ class Scanner:
             if closed:
                 self._fence = ""
                 return Line(FENCE, "", True)
-            # A non-blank line left of a list item's content column ends the item,
+            # A non-blank line (CommonMark's blank is spaces and tabs only, and tabs
+            # are expanded here) left of a list item's content column ends the item,
             # and with it the item's fence: a fence has no lazy continuation. It is
             # read below afresh, so one that opens a fence or a comment hides the
             # lines after it (#1598's round-2 F1).
-            if indent >= self._base or not expanded.strip():
+            if indent >= self._base or not expanded.strip(" "):
                 return Line(FENCE, "", False)
             self._fence = ""
 

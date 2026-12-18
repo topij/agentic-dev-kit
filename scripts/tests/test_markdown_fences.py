@@ -88,6 +88,14 @@ def test_what_closes_a_fence(marker, run, offset, other, extra, tail) -> None:
     ("- ```\n``` a`b\nx\n  ```\ny", "FTTFF"),
     ("- ```\n\n  x\n\n```\ny", "FFFFFF"),
     ("- ```\n<!--\nx\n  ```\ny", "FCCCC"),
+    # The boundary itself (#1598's round-3 F1, F2): one column left of the content
+    # column ends the fence; a whitespace-only line is blank only if it is spaces or
+    # tabs; a tab-indented line is measured after expanding its tab.
+    ("- ```\n x\n  ```\ny", "FTFF"),
+    ("- ```\n \n  x\n  ```\ny", "FFFFT"),
+    ("- ```\n\t\n  x\n  ```\ny", "FFFFT"),
+    ("- ```\n\u00a0\n  S\n  ```\nT", "FTTFF"),
+    ("- ```\n\tx\n  ```\ny", "FFFT"),
     # #1598's adversarial F1: an empty item before a fence.
     ("\n-\n\n  ```\nquoted\n```\nafter", "TTTFFFT"),
     ("-\n\n    x", "TTT"),
