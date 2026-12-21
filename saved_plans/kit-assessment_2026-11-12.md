@@ -4,6 +4,9 @@ Assessed at `fd12e961` on 2026-11-12, from the primary checkout on macOS. This d
 changes no engine, workflow or test. It says what is strong, what needs work, and what
 to do next, in that order.
 
+*Status and re-assessment on 2026-12-21*, the section before *Verdict*, was added on that
+date from a reading at `374e11e0`. Read it first.
+
 **How it was done.** Four read-only audits ran in parallel: security, code duplication
 and structure, the test suite, and the documents and adopter experience. Each returned
 findings with file and line, and the lines this document leans on were re-read
@@ -20,6 +23,248 @@ The earlier assessment of skills and instruction files,
 [`skills-and-instructions-assessment_2026-10-11.md`](skills-and-instructions-assessment_2026-10-11.md),
 covers runtime guidance and is not repeated here. *Documents* below reports what
 happened to its first recommendation.
+
+## Status and re-assessment on 2026-12-21
+
+Read at `374e11e0` on 2026-12-21, from the primary checkout on macOS, by a session that
+changed no engine, workflow, test or configuration file. Where this section and the
+2026-11-12 text below it differ, this section is the later reading. That text, its
+*Measurements* table and its *Status on 2026-12-09* stay as they were written.
+
+**How it was done.** The commands behind M1 to M3 and M5 to M9 were run again. The forge
+was read once for issues and once for merged pull requests. Each step of the plan
+except 5c and 5d was checked against the tree at `374e11e0` and against the pull
+requests merged since 2026-12-09. One `make test` run was timed by test file. Ticket
+bodies were read for #18, #1171, #1335, #1355, #1435, #1590, #1599 and #1602, with
+#1584's comments and pull request #1605's; every other ticket named here was read by
+title, state and labels. The section ends with what it did not establish.
+
+### Readings on 2026-12-21
+
+Every figure this section uses is in this table, with its command, or is computed
+from the rows the text cites. A reading with no figure, such as what a file holds at
+`374e11e0`, is given where it is used. The date is 2026-12-21 for each row unless the
+row gives another. Tree readings are at `374e11e0`. R3 to R5
+count only items stamped before 2026-12-21T19:45:14Z, when the first of their two
+reads started. Readings of the forge are not tied to a commit; the repository head was
+`374e11e0` when they were taken.
+
+| Id | Reading | Command |
+|---|---|---|
+| R1 | Engine and installer lines: 51947. Test lines: 111596. M1 has 47088 and 100792 at `fd12e961`. | M1's two commands, at `374e11e0` |
+| R2 | Workflow lines at `374e11e0`, with M2's `fd12e961` figure in brackets: `upgrade.md` 1568 (1461); `adopt.md` 951 (875); `wrap-up.md` 789 (789); `post-merge-systemize.md` 731 (709); `session-start.md` 613 (612); `parallel.md` 538 (514); `parallel-headless.md` 610 (545); `pr-watch.md` 657 (610); `triage-friction-log.md` 541 (541); `fallback-review-panel.md` 1989 (1647). | M2's command, at `374e11e0` |
+| R3 | 888 issues, fewer than the read's `--limit`: 346 open, 542 not open (378 completed, 142 not planned, 22 duplicate). Opened and retired by month: November 120 and 120; December to the cutoff 47 and 43; July to October as M3 has them. Of the open issues, 278 were created on or before 2026-11-12 and 68 after it. Open issues' age in days at the cutoff, quartiles: 43.4, 76.5, 132.5. Open issues labelled `P1`: none; `P2`: 67; `P3`: 278. One open issue, #1599, has none of those labels and no execution label. One open issue, #1472, is labelled `execution:unknown`. Open titles matching `panel\|lens\|review`: 85, and 87 when case is ignored. | `gh issue list --state all --limit 3000 --json number,state,createdAt,closedAt,labels,title,stateReason`, then grouped in Python |
+| R4 | Issues created and pull requests merged, counted as D3 says: 2026-10-14 to 2026-11-12, 203 and 121, a ratio of 1.68; 2026-11-13 to 2026-12-13, 91 and 76, a ratio of 1.20; 2026-12-14 to the cutoff, 5 and 3. The first two pairs are the ones #1584's comment of 2026-12-18 gives. Pull requests merged by month: October 212; November 76; December to the cutoff 31. Merged by ISO week of `mergedAt`, the ten weeks from 2026-10-12 to 2026-12-20 in order: 40, 45, 31, 21, 20, 22, 10, 6, 23, 3. The read returned 707 rows, fewer than its `--limit`. | R3's read, and `gh pr list --state merged --limit 3000 --json number,createdAt,mergedAt,additions,changedFiles,title`, then grouped in Python |
+| R5 | Hours from opened to merged, quartiles: 2.3, 6.3, 15.0 over the 79 pull requests merged from 2026-11-13 to the cutoff; 0.7, 1.7, 4.1 over the 121 merged from 2026-10-14 to 2026-11-12. Added lines, quartiles: 65, 220, 367 and 64, 200, 498. | R4's merged read, `statistics.quantiles(n=4)` |
+| R6 | The 15 newest completed workflow runs are `Test` runs that succeeded, and each took between 12.5 and 18.5 minutes from creation to last update. The `toolkit` job runs on `ubuntu-latest` with Python 3.12 and calls `python -m pytest scripts/lib/state_paths/tests scripts/tests -q`, not `make test`. | M5's command with `workflowName` added to `--json`; `.github/workflows/test.yml` at `374e11e0` |
+| R7 | First-parent commits since 2026-11-12: 79. Of those, commits that changed `kit-manifest.json`: 66. | M6's commands with `--since=2026-11-12`, at `374e11e0` |
+| R8 | `scripts/tests/test_portability.py` is 23148 lines, and `_assert_triage_semantics` spans lines 5327 to 14908. `scripts/tests/test_pr_watch.py` is 14910 lines with 383 `monkeypatch.setattr` calls. `scripts/pr_watch.py` is 7664 lines and `scripts/kit_doctor.py` 6570. | M9's commands, at `374e11e0` |
+| R9 | `config/dev-model.yaml`: 659 comment-only lines, 239 other non-blank lines. `saved_plans/` holds 1198 tracked files, 42M on disk. | M7's and M8's commands, at `374e11e0` |
+| R10 | `make test` at `374e11e0`, in `.claude/worktrees/kit-status-20261221` on macOS, started at 2026-12-21T20:00:08Z, printed `10162 passed, 6 skipped in 2452.79s (0:40:52)` and exited 0. `uptime` printed load averages of 7.04, 11.14 and 11.69 before it and 5.83, 8.11 and 9.00 after it. Two pull request descriptions record the same counts on 2026-12-18: #1603's in 2147.04s (0:35:47) at `9aef273f`, and #1605's in 2386.95s (0:39:46) at `45708515`. M10's run printed `6851 passed, 5 skipped in 1728.00s (0:28:47)`. | `make test PYTEST_ADDOPTS=--junitxml=<file>`; `gh pr view <n> --json body` for the two descriptions |
+| R11 | R10's run, by test file: 2426.0 seconds of test time over 61 files. The ten files with the most, in seconds: `test_init_sh` 268.0; `test_lane_launcher` 240.3; `test_finalize_triage` 218.0; `test_record_prose` 199.7; `test_runtime_smoke` 161.6; `test_portability` 156.9; `test_panel_prompt` 147.2; `test_kit_doctor_upgrade_lite` 134.4; `test_session_cleanup` 129.0; `test_reconcile_sessions` 104.1. Those ten sum to 1759.2. `test_pr_watch` took 24.6 over its 711 tests, and `test_markdown_fences`, which #1598 added, 1.8 over its 2269. The Makefile's `test` target passes pytest no option that runs tests in parallel. | Python over the JUnit file R10's run wrote, summing each `testcase`'s `time` by test file; the `test` target in `Makefile` at `374e11e0` |
+| R12 | `git tag -l` printed nothing. | `git tag -l` |
+| R13 | `doc_budgets` in `config/dev-model.yaml` names three files: `docs/kit-handoff.md`, at 396 of its 400 lines, `docs/kit-friction-log.md`, at 150 of 150, and `AGENTS.md`, at 227 of 240. `config/kit-doc-budgets.yaml` has no entry for `fallback-review-panel.md`. | `uv run scripts/check_doc_budget.py`, at `374e11e0`; `grep -c fallback-review-panel config/kit-doc-budgets.yaml` printed 0 |
+| R14 | The default branch of `in-parallel-oy/cs-toolkit`, at `dcd0ec399`, records kit commit `1eef1331` in its `kit-manifest.json`, as it did on 2026-12-09. `main` is nine first-parent commits past that commit, and they add these changelog fragments: `fence-scanner.md`, `smoke-final-stop.md`, `subscription-route-root.md`, `triage-restart-index.md` and `upgrade-empty-templates.md`. | `gh api repos/in-parallel-oy/cs-toolkit/contents/kit-manifest.json`; `git log --first-parent 1eef1331..374e11e0`; `git diff --name-status 1eef1331 374e11e0 -- changelog.d/` |
+
+### Where the verdict's four problems stand
+
+1. **Growth against one operator's attention: the growth slowed, the backlog aged, and
+   each change costs more to land.** Engine lines and test lines each grew by about a tenth in the
+   39 days to this reading (R1), against about a quarter in the month before it (M1).
+   The tracker is no longer growing: 346 issues are open against 375 on 2026-11-12,
+   November retired as many as it took in, and December to the cutoff opened 47 and
+   retired 43 (R3, M3). Step 1 did what it was for: one open issue lacks a priority
+   label where 309 did, and one carries `execution:unknown` where 241 did. The backlog
+   is older, though. 278 of the 346 were created on or before 2026-11-12, and each age
+   quartile is 24 to 37 days higher than it was 39 days earlier. Titles matching
+   `panel|lens|review` are 85 of the 346, against 103 of the 375.
+
+   Fewer pull requests merge, and each stays open longer. The weekly count was 40, 45
+   and 31 in the three weeks from 2026-10-12, and 23 or fewer in each week from
+   2026-11-02 to 2026-12-20 (R4). The time a pull request stays open is more than three
+   times what it was, at each quartile (R5). Intake fell further than delivery did
+   between the two D3 windows, which is why issues opened per merged pull request went
+   from 1.68 to 1.20 (R4, #1584). *What this reading did not establish* says what could
+   not be separated behind those figures.
+
+   The suite every pull request must pass is larger and slower. Three runs that each
+   passed 10162 tests took 35:47, 39:46 and 40:52, against 28:47 for the 6851 that
+   passed on 2026-11-12 (R10, M10). The count overstates the growth: 2269 of the added
+   tests are one file that runs in under two seconds (R11). `AGENTS.md` makes that run
+   the verification for every pull request, a record edit like this section's
+   included. CI does not run it: CI calls pytest directly, on Linux, and finishes in
+   under 19 minutes (R6). R11
+   says the time is spread: the largest file holds 11.0 percent of it and the ten
+   largest 72.5 percent. `test_portability.py`, which step 4c would split, holds 6.5
+   percent and `test_pr_watch.py` 1.0 percent, so step 4c changes how the suite is
+   maintained more than how long it runs. #1590's second occurrence records the cost
+   from the lanes' side: with two lane suites running at once a run took 0:42:50, past
+   a lane's ten-minute Bash limit. Steps 4a and 4c have no pull request, step 4b has
+   only the opt-in fixture from #1550, and step 4 has no place in the operator's
+   order.
+
+   Step 5a's budgets hold each workflow document at its 2026-12-18 length. The one
+   document M2 measured that they leave out is `fallback-review-panel.md`: it is the
+   longest, it grew by 342 lines since 2026-11-12 (R2), and no budget names it (R13).
+2. **Provenance on the unattended path: step 2 is accepted, and the check it led to is
+   open.** Steps 2a to 2e each have a merged pull request. The operator accepted 2a on
+   2026-11-17 and 2c, for isolated Claude lanes, on 2026-11-19, and D2 holds: lane
+   merges are operator-only. The D3 trial's runs found the record route used on
+   safety-critical pull requests, which the rule excludes and no engine refuses: #1440,
+   #1441, #1442 and #1498 in the first run, and #1516, #1528, #1549, #1554 and #1585 in
+   the second. #1602 asks `pr_watch --record-review` to refuse it and has no pull
+   request. Since #1566 merged on 2026-12-08, a checkout that opts in can review a pull
+   request the operator authored on the *Operator subscription route*, and pull request
+   #1605's disposition shows one that was: the lenses run as subagents in the
+   operator's session, with that session's reach, which `fallback-review-panel.md`
+   lists under what the operator accepts. That is a decision and not a finding. It is named because
+   it is where review trust sits for a pull request reviewed that way, and the route's
+   own text says a pull request opened by the operator's sessions or lanes qualifies.
+3. **One contract: the predicate, the state path and the review defaults each have one
+   home; the plumbing is partly moved; the two large engines grew.** Steps 3a, 3b and 3c are
+   merged. Step 3d's runner and group stop are adopted, with the remainder on its
+   **Tickets:** line. Step 3e is done for three of the five files it names: #1598 moved
+   `lib/systemize/normalize.py`, `archive_plan_sessions.py` and `review_eval.py` onto
+   `scripts/lib/markdown_fences.py`, and `lib/triage/inbox.py` and `lib/triage/model.py`
+   keep their own scanners (#1171's comment of 2026-12-18 says why the triage files
+   need their own pull request). `pr_watch.py` and `kit_doctor.py` are each longer than
+   on 2026-11-12, and `test_pr_watch.py` has more `monkeypatch.setattr` calls (R8, M9).
+   Of step 7's preconditions, 3a and 3b are met and 4b is not, and the files it would
+   split are longer.
+4. **Distribution: an adopter can pin a ref, and there is no release to pin.**
+   `adopt.md` and `upgrade.md` take a ref (step 2d). `README.md` puts the two profiles
+   on its first screen and no longer carries the `cp -r` route (#1439, merged
+   2026-11-14). Its route for a new full project is GitHub's *Use this template*; its
+   steps for that copy name two files to delete and do not mention `saved_plans/`:
+   `git grep saved_plans 374e11e0 -- README.md` prints nothing. No tag exists (R12)
+   and no export: #18 is open with no comment. D5 says to cut a tag when an adopter
+   upgrade is about to run. `cs-toolkit` took kit `1eef1331` with no tag to name, and
+   its next upgrade has nine commits and the fragments in R14 to take. The first tag
+   is the next item in the operator's order, and no open issue's title names it.
+
+### The steps on 2026-12-21
+
+A state here is read from the tree at `374e11e0` or from a merged pull request. A
+step's open tickets are on its **Tickets:** line. This reading changed four of those
+lines: #1530 came off step 3d's as completed on 2026-12-18, after #1597; #1591, #1592
+and #1601 went onto it, #1600 onto step 3e's, #1602 onto step 1a's and #1604 onto step
+2b's. The other issues created since 2026-12-09 and still open are on no step's line:
+#1579, #1581, #1582, #1588, #1589, #1590, #1593, #1594, #1595 and #1599.
+
+| Step | State | What is left |
+|---|---|---|
+| 1a | Merged (#1432). D3 judged on 2026-12-18: it stays. | #1602; the standing backfill and `recorded` search every two weeks |
+| 1b | Ran 2026-11-13; labels brought up to date on 2026-12-09. | Labels for #1599 (R3) |
+| 2a to 2e | Each merged; 2a and 2c accepted by the operator. | The tickets on their lines |
+| 3a, 3b, 3c | Merged (#1440, #1479, #1482). | The tickets on their lines |
+| 3d | Runner and group stop adopted; #1530 completed. | #1219's items 2 and 3, #1499, #1520's Linux run, #1526, #1591, #1592, #1601 |
+| 3e | #1598 moved `normalize.py`, `archive_plan_sessions.py` and `review_eval.py` onto the shared scanner. | The two triage files (#1171); #1600 |
+| 4a | No pull request. CI calls pytest directly on one platform and one Python (R6). | All of it |
+| 4b | The opt-in `isolate_git` fixture only (#1550). The one autouse fixture in `scripts/tests/conftest.py` is `_hermetic_state_root`, which redirects the state root. | The autouse layer; the shared fixtures |
+| 4c | No pull request. `_assert_triage_semantics` is the length it was (R8, M9). | All of it |
+| 5a | Budgets merged (#1603), in `config/kit-doc-budgets.yaml`. No workflow has an `-evidence.md` companion. | The companions, a workflow per pull request |
+| 5b | No pull request. | All of it |
+| 5c, 5d | Not read. | See *What this reading did not establish* |
+| 6a | The README part merged (#1439). No tag, no export. | The first tag; the export (#18) |
+| 6b, 6c | Dropped on 2026-11-25 (D4). | Nothing |
+| 7 | No pull request. | Waits on 4b |
+| 8 | Its test binds new work through `AGENTS.md`. | Ruling 1, below |
+
+### What the steps do not cover
+
+- **Headless lanes have no blocking wait (#1590).** A lane that must wait for its
+  suite or for CI polls until a cap ends it. #1590 records it from the lanes of
+  2026-12-10 and again from those of 2026-12-17, both in this repository, which is the
+  observed failure step 8's test asks for. No step names it.
+- **The friction inbox is at its budget (R13).** Its dated sections are 2026-10-28,
+  above the newest `Backlog migrated` marker (2026-10-24), and 2026-10-25, 2026-10-21,
+  2026-10-20, 2026-10-16, 2026-10-15 and 2026-10-08 below it. At its budget, any added
+  entry fails the budget check. Pull request #1605 added one on 2026-12-18 and was
+  withdrawn unmerged; its last comment records the operator's decision that one
+  incident did not justify a triage pass, and the observation went to #1590.
+- **The handoff was four lines under its budget at `374e11e0` (R13).**
+  `archive_plan_sessions.py --dry-run`, with its default `--keep`, at `374e11e0` on
+  2026-12-21 printed `nothing to move: 1 session block(s) <= --keep 6.`, so the
+  default archive sweep frees nothing. Room comes from ending a workstream, which is
+  the operator's decision, or from cutting status text that a merged pull request
+  already records, the pattern *The kit's own records* below describes. The pull
+  request that added this section ended one workstream on the operator's decision of
+  2026-12-21, *Handoff workstream naming*.
+
+### Order
+
+The operator's order of 2026-12-09 stands. Its first item, step 5a's budget half,
+merged on 2026-12-18. Step 3e's first pull request merged the same day, ahead of the tag.
+What is left of that order, in its order:
+
+1. The first tag (D5, step 6a).
+2. Step 3e's two triage files (#1171).
+3. Step 3d's remainder.
+
+One dated obligation comes before them: the record route's standing
+`post-merge-systemize backfill` and `recorded` search, due by 2026-12-26.
+
+On 2026-12-21 the operator chose `cs-toolkit`'s next upgrade, by `upgrade.md` after
+the first tag, as the next step of the handoff's *Consumer upgrades* entry. That is
+the adopter upgrade D5 says a tag is cut for (R14).
+
+Proposed here and not decided. Each is the operator's to place or to decline:
+
+- **#1602 before step 3d's remainder.** In that remainder, #1526 is about
+  `scripts/lib/subprocess_runner.py` and #1499 about `scripts/dev_session.sh`, both in
+  `review.safety_critical_paths`, so their pull requests are of the class on which
+  the trial's first two runs found the record route misused.
+- **#1590 before the next batch of headless lanes.** Both occurrences it records are
+  from such batches.
+- **A place for step 4.** It has none in the operator's order. R11 suggests taking its
+  parts by what each buys: 4a makes CI run the command a pull request is verified by,
+  4b is step 7's unmet precondition, and 4c buys maintainability more than time.
+- **A budget entry for `fallback-review-panel.md`** in `config/kit-doc-budgets.yaml`,
+  at its current length. `config/kit-doc-budgets.yaml` is read only by the kit
+  repository's own test, as its header says.
+- **When the friction inbox is next triaged,** given the bullet above.
+
+### Decisions the operator owes
+
+Each of these is recorded as open in this document or in `docs/kit-handoff.md`. None
+was made by writing this section. Two that the operator made on 2026-12-21 are not
+listed: the next step of *Consumer upgrades* (*Order* above) and the end of the
+*Handoff workstream naming* workstream.
+
+- Step 8's ruling 1, whether the full-profile test applies to review findings. It was
+  due for revisit with the D3 judgement.
+- The one-base proposal of 2026-12-04 (step 8). If taken, it is the target shape for
+  steps 5a to 5c, so it bears on where step 5a's companions start.
+- The shape of the unattended ticket queue (#1446), which waits on `cs-toolkit`'s
+  cloud pilot.
+- Whether #1335 is done (handoff, *Scratch retention*).
+- The next lane proposal, and whether #564, #628 and #271 are done (handoff,
+  *Parallel lanes*).
+- The next step for *Review proportionality* and for *Skills and instruction files*
+  (handoff).
+- When `topij/OpenKitchen` moves to lite, which holds #988, #989 and #990.
+- Labels for #1599.
+- Whether to take each proposal under *Order*.
+
+### What this reading did not establish
+
+- Why fewer pull requests merge each week, and why each stays open longer (R4, R5).
+  The weekly count was already 21 in the week of 2026-11-02, before D2 took effect on
+  2026-11-12. No reading separates the operator's available time, D2's operator-only
+  merges, the review rounds a pull request takes, or the length of the suite it must
+  pass.
+- Whether CI's shorter run (R6) and the local run (R10) differ by machine, by platform
+  or by command. They differ in all three.
+- Why the files at the top of R11 are the slow ones, and whether the suite's files can
+  run in parallel.
+- The token cost of a review round, a lane or a session start. #1174 is open, and no
+  lane usage report was read.
+- Whether step 2's repairs hold when probed. No probe was run again.
+- Steps 5c and 5d, and C7 to C9 under *DRY*. They were not read again.
+- Which of the engines' remaining direct `subprocess.run` calls are deliberate, beyond
+  the ones the handoff's *Whole-kit plan* entry lists.
+- Anything about the lite installs or `topij/OpenKitchen`. `cs-toolkit` was read for
+  R14 alone.
 
 ## Verdict
 
@@ -477,6 +722,10 @@ Run on 2026-12-09 after that, `gh issue list --state open --limit 1000 --search
 '-label:P1 -label:P2 -label:P3'` printed nothing, and so did the same command with
 `--search '-label:execution:cloud -label:execution:local -label:execution:unknown'`.
 
+**Status on 2026-12-21.** *Status and re-assessment on 2026-12-21*, before *Verdict*,
+gives each step's state at `374e11e0`, what is left of the order above, and the changes
+that reading made to the **Tickets:** lines below.
+
 ### Step 0. The operator's decisions
 
 These gate the steps that follow. The operator made them on 2026-11-12, in the session
@@ -576,7 +825,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   safety-critical carve-out, and when `post-merge-systemize` runs during the trial.
   **Done when** the document sends a first-occurrence LOW to the disposition alone,
   and the handoff carries the date to judge the trial.
-  **Tickets:** follow-ups #551, #1433.
+  **Tickets:** follow-ups #551, #1433, #1602.
 - **1b. The pass** `[M · tracker only · cloud]`. One pass over the open issues, on the
   operator's approval of each batch, in the manner of the 2026-10 pass:
 
@@ -629,7 +878,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
   launch. `pr_watch.py --json` marks each comment with its author's association, and
   `pr-watch.md` says to act on trusted tiers and report the rest. Covers S1's inlet
   and S3.
-  **Tickets:** #267, #539.
+  **Tickets:** #267, #539, #1604.
 - **2c. A lane identity, isolation from the operator's credentials, a narrower
   environment and narrower grants** `[L · safety-critical · local]`. D1's probe
   selected a repository-scoped GitHub App installation token and a Lima VM with no
@@ -725,12 +974,12 @@ that wrote this document, taking the recommendation given for each, except D4: i
 - **3d. One runner for `git` and `gh`, one process-group stop** `[M · mixed · local]`.
   A shared module with a timeout, error translation and one `GIT_*` policy, adopted an
   engine at a time. `launch_lane.py`'s group stop becomes the shared one.
-  **Tickets:** #1219, #1499, #1520, #1526, #1530.
+  **Tickets:** #1219, #1499, #1520, #1526, #1591, #1592, #1601.
 - **3e. One fence scanner** `[S · standard · cloud]`. Per D6: one stdlib scanner under
   `scripts/lib/`, used by `archive_plan_sessions.py`, `review_eval.py`,
   `lib/systemize/normalize.py`, `lib/triage/inbox.py` and `lib/triage/model.py`. Covers
   C6.
-  **Tickets:** #374, #1171.
+  **Tickets:** #374, #1171, #1600.
 
 ### Step 4. CI and tests the same shape as the operator's machine
 
