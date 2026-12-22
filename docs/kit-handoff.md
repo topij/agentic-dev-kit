@@ -158,13 +158,6 @@ and an engine-owned rollback waits for a recurrence (#892).
 
 ▶ Next: #883 — the *Completed-state retirement* doctrine's residual precision points.
 
-### Handoff workstream naming
-
-**Status:** #1028 (`50145a23`) names workstreams by subject and files a batch per pull request; cs-toolkit's batch-named entries were folded by in-parallel-oy/cs-toolkit#2609. Its residual LOW findings (the single-workstream wording, the half-pinned clauses, the run-mode carve-out, and a kept entry that cannot be named) are recorded on PR #1028's disposition; #1030 was retired on 2026-11-13 under the record route.
-**Owner:** none open.
-
-▶ Next: none until one of those findings recurs; a recurrence is ticketed under the record route.
-
 ### Skills and instruction files
 
 **Status:** #1052 (`f7d8749a`), #1053 (`78d623c3`) and #1054 (`ea4010db`) shipped on
@@ -286,10 +279,9 @@ contains `dd51941b`, and dropped CodeRabbit as a configured reviewer (in-paralle
 #1301's no-bot wording.
 **Owner:** #1116, #990, #1282.
 
-▶ Next: #1567, #1575 and #1573, filed on 2026-12-08 from adopter upgrades and their reviews (the operator's choice on
-2026-12-09). Read on 2026-12-09, the `kit-manifest.json` at cs-toolkit commit `f21ab2e6c` records `1eef1331` as
-`kit_commit`. Its next upgrade runs by `upgrade.md` from the `kit_commit` in cs-toolkit's own `kit-manifest.json` when
-the upgrade starts. #1355 stays open.
+▶ Next: cs-toolkit's next upgrade, by `upgrade.md`, after the first tag is cut (D5 in the Whole-kit plan; the operator's
+choice on 2026-12-21). It runs from the `kit_commit` in cs-toolkit's own `kit-manifest.json` when the upgrade starts;
+read on 2026-12-21, the manifest at cs-toolkit commit `dcd0ec399` records `1eef1331`. #1355 stays open.
 
 ### Lite install profile
 
@@ -361,7 +353,7 @@ runner's carried LOWs except the unprobed `/proc` zombie-leader note, which
 mount and on an unreadable `stat` (#1520), and confirm an empty answer with a second
 listing (#1529), tested against a stubbed `/proc` only. #1520 stays open for its run on
 a Linux host with `/proc` mounted `hidepid=2`, which a macOS checkout cannot do. The
-process-group half's other remainder is #1530; the Git half's is #1526 and #1499. The watcher (`_gh`),
+process-group half's other remainder is #1591, #1592 and #1601; the Git half's is #1526 and #1499. The watcher (`_gh`),
 `session_cleanup.py`'s `git()`, `sweep_scratch.py`'s Git calls,
 `archive_plan_sessions.py`'s recovery-hint reads, `review_eval.py`'s Git calls and
 `_run_engine`, `kit_doctor.py`'s `_git_run`, and `lib/triage/`'s `git_output`, sweep
@@ -392,5 +384,5 @@ checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [to
 ▶ Next: the record route's standing `post-merge-systemize backfill` and `recorded` search, due by 2026-12-26 (status above). Then, in the order the operator chose on 2026-12-09, after step 5a's budget half (`config/kit-doc-budgets.yaml`): the
 first tag (D5, step 6a); step 3e's triage half (#1171); and step 3d's remainder above. Not in that order yet: #1602, the
 check the D3 judgement asked for, and step 5a's evidence companions, a workflow per pull request. Step 8's ruling 1 was due
-for revisit with the D3 judgement; as of 2026-12-18 it had not been revisited. The plan's *Status on 2026-12-09* names the steps with no
-pull request yet.
+for revisit with the D3 judgement; as of 2026-12-18 it had not been revisited. The plan's *Status and re-assessment on
+2026-12-21* gives each step's state, proposes where #1602, #1590 and step 4 go, and lists the decisions the operator owes.
