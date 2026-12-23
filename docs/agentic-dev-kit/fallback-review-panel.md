@@ -1512,9 +1512,10 @@ Choose and record a disposition on the PR:
     severity under *Pre-existing findings*.
 
   That refusal reads only typed lines (*Typed dispositions*), and only how the route
-  opens (`recorded` or `record route`), so write a record that way. It reads a line
-  inside a fence, or a comment that spans lines, too: quote an earlier round's line
-  with `>`. *A reviewer checks* the rest: on a safety-critical pull request, a record
+  opens (`recorded` or `record route`), so write a record that way, and open a ticketed
+  line with `ticket`. It searches the whole text, so a quoted line, a fence and an HTML
+  comment count too: describe an earlier round's line in other words. *A reviewer
+  checks* the rest: on a safety-critical pull request, a record
   in other words or later in a line, one outside the typed form, a thread reply
   opening with `recorded:`, a disposition posted by hand instead of through
   `--disposition`, and a line recorded while the pull request was still classed

@@ -13162,11 +13162,11 @@ def test_a_recorded_route_is_refused_whatever_the_receipts_source(
     assert "records adversarial F2, and" in capsys.readouterr().err
 
 
-def test_the_text_checked_for_a_recorded_route_is_the_text_posted(
+def test_a_no_break_space_before_the_first_line_does_not_hide_a_recorded_route(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """The comment is posted stripped. Checked unstripped, a leading no-break space kept
-    the first line from the grammar, and the posted line was a record."""
+    """The comment is posted stripped, so the space is gone from the posted line. An
+    earlier version checked the unstripped text and did not see the record."""
     code, posts, _state = _record_a_disposition(
         _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
         disposition=f"\u00a0{_RECORD_LINE}",
@@ -13174,15 +13174,18 @@ def test_the_text_checked_for_a_recorded_route_is_the_text_posted(
     assert code == 2 and posts == []
 
 
+@pytest.mark.parametrize(
+    "before", ["Reviewed the `<!--` marker handling.\n", "<!-- round 1\n--> ", "> "]
+)
 def test_a_comment_marker_in_the_prose_does_not_hide_a_recorded_route(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, before: str,
 ) -> None:
-    """#1613's review: a `<!--` in a code span hid every later line from the refusal,
-    which posted the disposition and saved the receipt."""
+    """#1613's review: each of these hid the line from a version of the refusal, which
+    posted the disposition and saved the receipt."""
     pr_watch = _load_pr_watch()
     code, posts, state = _record_a_disposition(
         pr_watch, monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
-        disposition=f"Reviewed the `<!--` marker handling.\n{_RECORD_LINE}",
+        disposition=f"{before}{_RECORD_LINE}",
     )
     assert code == 2 and posts == [] and "review_receipt" not in state
 
@@ -13192,10 +13195,9 @@ def test_a_comment_marker_in_the_prose_does_not_hide_a_recorded_route(
     [
         # The record route stays open to a standard pull request.
         ("docs/notes.md", _RECORD_LINE),
-        # A ticket, a repair and a quoted record line all pass on a safety-critical one.
+        # A ticket and a repair pass on a safety-critical one.
         (GATE_PATH, "adversarial F2 LOW: accept — ticket #12: recorded on #11 before"),
         (GATE_PATH, "adversarial F2 LOW: accept — repaired by delta review"),
-        (GATE_PATH, f"No findings. Round 1 said:\n> {_RECORD_LINE}"),
     ],
 )
 def test_a_disposition_without_a_barred_record_route_is_posted(

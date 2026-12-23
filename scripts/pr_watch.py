@@ -4347,16 +4347,14 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
 # - a route that opens any other way, such as `ticket` or a fix, and a `dispute-*`
 #   stance: accepted. `recorded as ticket #12` opens with the record words and is
 #   refused, so a ticketed line opens with `ticket`;
-# - the same line inside a fence, or inside an HTML comment that spans lines: refused.
-#   Skipping those rests on a reading of Markdown that a `<!--` in a code span
-#   defeats, and every later line was then skipped with it (#1613's review);
-# - a line in a blockquote: not read. It is how a disposition quotes another round's;
-# - a line wholly inside a comment that closes on it: not read. Nobody sees it;
+# - the same words anywhere else in the text, such as in a quotation, a fence, a table
+#   or an HTML comment: refused. Nothing decides first which text counts, because each
+#   version that did also hid a line a reader sees (#1613's review). A disposition that
+#   has to mention such a line says so in other words;
 # - a record in other words (`record: x`, `recording it here`), a record clause past a
-#   route's first words (`fixed in abc1234; the rest recorded`), a line outside the
-#   typed grammar (#1516's were free-form bullets; an HTML tag before the route or a
-#   route on the next line is outside it too), and a thread reply opening
-#   `recorded:`: NOT seen;
+#   route's first words (`fixed in abc1234; the rest recorded`), a route that starts on
+#   the next line or after an HTML tag, a finding not written as `<lens> F<n> …: accept`
+#   (#1516's were free-form bullets), and a thread reply opening `recorded:`: NOT seen;
 # - a receipt recorded without `--disposition`, its lines in a comment posted by
 #   hand: NOT seen, because there is no text here to read;
 # - a line posted while the pull request was classed standard, which a later push
@@ -4364,9 +4362,9 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
 #
 # The cases not seen stay with the reviewer's reading.
 #
-# The grammar is `lib/disposition_lines.py`, which post-merge-systemize reads the
-# posted comment with. It is imported where it is used: a poll never needs it, and an
-# install without the file fails here, before anything is posted or saved.
+# The search is `lib/disposition_lines.py`. It is imported where it is used: a poll never
+# needs it, and an install without the file fails here, before anything is posted or
+# saved.
 def check_record_route(review_class: object, disposition: str | None) -> None:
     """Refuse a disposition that records a finding on a PR that owes two lenses (#1602)."""
     if disposition is None or _lens_floor(review_class) == 1:
@@ -4378,8 +4376,8 @@ def check_record_route(review_class: object, disposition: str | None) -> None:
         raise ValueError(
             f"the disposition records {', '.join(recorded)}, and this pull request may not "
             f"take the record route: {_describe_review_class(review_class)}. Repair each one, "
-            "or defer it by ticket and open its route with the ticket. Quote another "
-            "round's line with `>`; a fence does not exempt it "
+            "or defer it by ticket and open its route with the ticket. A quoted line "
+            "counts too, so describe one in other words "
             "(fallback-review-panel.md, *LOW findings: delta review or ticket*)"
         )
 

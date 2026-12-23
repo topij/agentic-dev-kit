@@ -6,6 +6,8 @@ These cover what #1602 added on top: naming a finding, and telling a record rout
 
 from __future__ import annotations
 
+import itertools
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,7 +18,8 @@ from _repo_layout import engine_dir  # noqa: E402
 
 sys.path.insert(0, str(engine_dir(Path(__file__)) / "lib"))
 
-from disposition_lines import recorded_findings  # noqa: E402
+from disposition_lines import LINE, recorded_findings  # noqa: E402
+from systemize.normalize import unfenced  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -66,8 +69,10 @@ def test_the_separator_before_the_route_does_not_hide_it(separator: str) -> None
         "adversarial F1 LOW: dispute-evidence — recorded at scripts/x.py:3",
         "adversarial F1 LOW: dispute-concern — recorded",
         "adversarial F1 LOW: accept — `recorded_here` no longer needs `owed`",
-        # A quotation, and a line outside the grammar.
-        "> adversarial F1 LOW: accept — recorded: x",
+        # The route starts on the next line, a documented limit.
+        "adversarial F1 LOW: accept\nRecorded by the session.",
+        "adversarial F1 LOW: accept\r\nRecorded by the session.",
+        # A line that names no finding.
         "adversarial finding 1: accept — recorded: x",
     ],
 )
@@ -91,12 +96,25 @@ def test_each_record_line_is_named_with_its_round() -> None:
         "Reviewed the `<!--` marker handling.\n{line}",
         "adversarial F1 MEDIUM: accept — fixed: an unclosed `<!--` hides nothing\n{line}",
         "- note:\n  ```\n  code\n{line}",
-        # A quotation spelled as a fence or a comment is refused with the rest.
+        # A quotation, however it is spelled, is refused with the rest.
+        "> {line}",
+        "<!-- round 1\n> --> {line}",
         "```\n{line}\n```",
         "<!--\n{line}\n-->",
-        # Comments that close on the line.
+        "<!-- {line} -->",
+        # Comments that open or close on the line.
         "<!-- note -->{line}",
+        "<!-- note --> {line} <!-- note -->",
         "Reviewed the `<!--` marker handling.\n<!-- note -->{line}",
+        "<!-- round 1\n--> {line}",
+        "<!-->{line} -->",
+        "<!--->{line} -->",
+        # Places a typed line is not written in, where a reader still sees it.
+        "1. {line}",
+        "**{line}**",
+        "| {line} |",
+        "adversarial F1 LOW: accept — fixed; {line}",
+        "\ufeff{line}",
         # Line endings and spaces a comment is posted with.
         "No findings above LOW.\r\n{line}\r\nDone.",
         "No findings above LOW.\r{line}",
@@ -109,15 +127,42 @@ def test_nothing_around_a_record_line_hides_it(prose: str) -> None:
 
 
 @pytest.mark.parametrize("before", ["", "Reviewed the `<!--` marker handling.\n"])
-def test_a_comment_before_the_route_does_not_hide_it(before: str) -> None:
-    line = "correctness F2 LOW: accept — <!-- n -->recorded: x"
+@pytest.mark.parametrize(
+    "comment", ["<!-- n -->", "<!-- a\nb -->", "<!-->", "<!--->", "<!-- a --> <!-- b -->"]
+)
+def test_a_comment_before_the_route_does_not_hide_it(before: str, comment: str) -> None:
+    line = f"correctness F2 LOW: accept — {comment}recorded: x -->"
     assert recorded_findings(before + line) == ["correctness F2"]
 
 
-def test_a_line_wholly_inside_a_closed_comment_is_not_read() -> None:
-    assert recorded_findings("<!-- correctness F2 LOW: accept — recorded: x -->") == []
+@pytest.mark.parametrize(
+    "text", ["a" * 60_000, "a F1 LOW: accept — " + "<!-- --> " * 6_000, "<!--" * 15_000]
+)
+def test_a_long_text_does_not_stall_the_search(text: str) -> None:
+    """A comment holds 65536 characters. The first two hung a draft of the pattern."""
+    probe = "import sys; from disposition_lines import recorded_findings as f; print(f(sys.stdin.read()))"
+    lib = engine_dir(Path(__file__)) / "lib"
+    done = subprocess.run([sys.executable, "-c", probe], input=text, cwd=lib, text=True,
+                          capture_output=True, timeout=20, check=True)
+    assert done.stdout.strip() == "[]"
 
 
 def test_a_finding_recorded_twice_is_named_once() -> None:
     line = "correctness F2 LOW: accept — recorded: x"
     assert recorded_findings(f"{line} <!-- n -->\n{line}") == ["correctness F2"]
+
+
+def test_every_record_line_systemize_counts_is_refused() -> None:
+    """The backfill's reader judges fences and comments before it counts a line. Whatever
+    stands before a record line, a line that reader counts must be one the refusal sees."""
+    line = "correctness F2 LOW: accept — recorded: x"
+    pieces = ("<!--", "-->", "<!-->", "<!--->", "`", "```", "~~~", "\n", "\n> ", "> ", "- ",
+              "note ", "<!-- a -->", "adversarial F1 LOW: accept — ")
+    counted = 0
+    for size in range(4):
+        for before in itertools.product(pieces, repeat=size):
+            text = "".join(before) + line
+            if any(match["lens"] == "correctness" for match in LINE.finditer(unfenced(text))):
+                counted += 1
+                assert "correctness F2" in recorded_findings(text), text
+    assert counted > 100, "the pieces no longer produce lines that systemize counts"

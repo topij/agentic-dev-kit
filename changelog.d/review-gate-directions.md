@@ -4,9 +4,9 @@ BREAKING: `pr_watch.py --record-review` exits 2, posts nothing and writes no rec
 its `--disposition` takes the record route for a finding (a typed line whose route opens
 `recorded` or `record route`) and the pull request's computed review class is not
 `standard`. The message names each finding. Repair the finding, or defer it by ticket and
-open its route with the ticket. A line inside a fence, or inside an HTML comment that
-spans lines, counts too: quote an earlier round's line with `>`. A pull request the engine
-cannot class counts as safety-critical, so a repository that declares no
+open its route with the ticket. The whole text is searched, so a quoted line, a fence and
+an HTML comment count too: describe an earlier round's line in other words. A pull request
+the engine cannot class counts as safety-critical, so a repository that declares no
 `review.safety_critical_paths` can no longer post a `recorded` line through
 `--record-review`: declare the list, or ticket.
 
