@@ -3003,6 +3003,7 @@ def test_the_shell_source_dependency_is_a_KNOWN_GAP_not_an_oversight():
         # renders a route prompt (#1534), so the panel engine requires it.
         "scripts/pr_watch.py",
         "scripts/lib/atomic_write.py",
+        "scripts/lib/disposition_lines.py",
         "scripts/lib/markdown_fences.py",
         "scripts/lib/kitconfig.py",
         "scripts/kit_doctor.py",

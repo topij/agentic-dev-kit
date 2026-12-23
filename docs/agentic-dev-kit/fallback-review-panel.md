@@ -167,7 +167,9 @@ two lenses on them until the panel's findings there were measured.
 **What the engine enforces, and what it leaves to you.** It refuses
 `fallback:lens` on a pull request it does not class standard, and it holds a
 composed delta's full parent to the class: two lenses, or a `fallback:lens` pass
-on a standard pull request. Everything else here binds whoever runs the review. A
+on a standard pull request. It also refuses a disposition that takes the record
+route on a pull request it does not class standard (*LOW findings: delta review or
+ticket*). Everything else here binds whoever runs the review. A
 standalone receipt's lens count stays a self-reported claim (`#32`) that the poll
 prints and the merge gate does not read, so a one-lens receipt on a
 safety-critical pull request still satisfies the gate, flagged. A receipt recorded
@@ -193,10 +195,13 @@ list.
 
 ## Narrative preflight
 
-Before an opening review of a change that touches any of `paths.handoff`,
-`paths.handoff_history`, `paths.friction_log` and `paths.friction_log_archive`,
-run the preflight invocation emitted by `<engine-dir>/panel_prompt.py` and
-retain its JSON report. A change that also touches other files is checked on
+Every lens that reviews a change touching any of `paths.handoff`,
+`paths.handoff_history`, `paths.friction_log` and `paths.friction_log_archive`
+runs the preflight invocation emitted by `<engine-dir>/panel_prompt.py` before
+its review and retains the JSON report. That holds for an opening review and for
+a delta pass alike: a delta lens runs the invocation its own prompt carries, which
+checks the pull request's whole comparison at the delta's head (`#1608`).
+A change that also touches other files is checked on
 those narrative paths alone, as when a session's handoff edit rides its own
 pull request; the report lists the other changed files in `unchecked_paths`,
 and they get no preflight check. Assembly pins the candidate's committed checker and
@@ -222,6 +227,15 @@ configuration discovery. Bootstrap can fail before any JSON report
 exists. Retain stdout, stderr and the process exit status; a missing report
 supplies unavailable coverage, never a passing or `not-applicable` result.
 Apply the unavailable-check rule below before recording review coverage.
+
+A prompt assembled with `--route subscription` forbids network requests, so it
+emits the invocation with uv's `--offline` flag. The bootstrap then reads and
+writes uv's cache, which sits outside the round, and makes no network request.
+That prompt names the invocation as its rule's one exception, and the lens runs
+it exactly as emitted (`#1608`). When the cache lacks a requirement, the bootstrap
+fails before any report exists. The session that launched the lens then runs the
+same invocation without `--offline`, which is how it establishes the unavailable
+check.
 
 Its checks cover the configured line budgets and local CommonMark destinations
 in changed blocks; closing references in added text, newly formed by deletions,
@@ -271,8 +285,11 @@ The preflight does not decide whether a file or a sentence is record prose.
 The isolated correctness lens still reviews the full diff and commit messages.
 It checks **executed spans** at full severity: `▶ Next:` starters and their
 continuations, instructions and preconditions wherever they occur in the
-narrative, and every commit message. It also checks the proposed squash message
-before merge; a message changed after review requires its own review. Nothing
+narrative, and every commit message. It does not see the message a squash merge
+lands. Where the forge builds that from the pull request's title and description,
+neither is in the diff, and an app or a person can edit them after the last receipt.
+However the message is composed, whoever merges re-reads it immediately before the
+merge, against the rules the repository's `AGENTS.md` sets for one (`#1609`). Nothing
 outside a recognized marker is presumed inert. If the lens cannot establish a
 sentence's consumers or effects, it treats that sentence as executed prose.
 The launch prompt quotes this section rather than accepting an author's claim
@@ -950,7 +967,8 @@ The risks that remain:
 
 - A lens inherits the session's reach: `gh` with write access, the home
   directory, the keychain and the network. A manipulated lens could act as the
-  operator. The prompt tells it to use none of these, but nothing enforces that.
+  operator. The prompt tells it to use none of these, except for uv's cache in the
+  pinned preflight (*Narrative preflight*), but nothing enforces that.
 - A lens launched from the candidate's checkout would load the candidate's
   `.claude/` settings, hooks and MCP configuration. Launching from the primary
   checkout is what prevents that, and the engine cannot check it.
@@ -1484,16 +1502,28 @@ Choose and record a disposition on the PR:
     whether two findings are the same, record it; the scheduled run below is
     the second reader;
   - it is on a pull request `safety-critical-changes.md` governs (computed review
-    class `safety-critical`), which repairs or tickets every LOW;
+    class `safety-critical`), which repairs or tickets every LOW.
+    `pr_watch.py --record-review` refuses a disposition that breaks this, and names
+    each finding (`#1602`). It refuses on a pull request it cannot class too, so a
+    repository that declares no `review.safety_critical_paths` has no record route;
   - its repair was attempted and needs a broader redesign, or its containment is
     disputed (below);
   - its reviewer classed it pre-existing, which takes the ticket route at any
     severity under *Pre-existing findings*.
 
-  Nothing in the engine reads a route: like the pre-existing label, the choice of
-  `recorded` is the author's claim on the pull request. *A reviewer checks* that no
-  `recorded` line sits on a safety-critical pull request and that each one names a
-  location.
+  That refusal reads only typed lines (*Typed dispositions*), and only how the route
+  opens (`recorded` or `record route`), so write a record that way, and open a ticketed
+  line with `ticket`. It searches the whole text, so a quoted line and one in a fence
+  count too: describe an earlier round's line in other words. On the same pull requests
+  it refuses any disposition that holds `<!--`, because an HTML comment inside a typed
+  line hides the line from the search; name the marker in words, in a line pasted from a
+  lens too. *A reviewer checks* the rest: on a safety-critical pull request, a record in
+  other words or later in a route, one whose route starts on the next line or after an
+  HTML tag or entity, one outside the typed form, a thread reply
+  opening with `recorded:`, a disposition posted by hand instead of through
+  `--disposition`, and a line recorded while the pull request was still classed
+  standard; on any pull request, that each record names a location. Like the pre-existing label, those are the author's claim
+  on the pull request.
 
 **Recurrences across pull requests are found by `post-merge-systemize`.** Run
 `post-merge-systemize backfill` at least every two weeks while the record route is

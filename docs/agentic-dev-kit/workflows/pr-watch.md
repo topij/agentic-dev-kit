@@ -82,27 +82,27 @@ Apply [LOW findings: delta review or ticket](../fallback-review-panel.md#low-fin
 to bot, human and fallback findings alike. Batch contained repairs, verify their
 affected behavior and preserve prior review evidence; otherwise defer the finding. A
 first occurrence is recorded on the pull request only, in its typed disposition or its
-thread reply. A recurring one, one whose recurrence check (open tickets and earlier
-`recorded` lines) did not complete,
-one on a safety-critical pull request, one whose repair
-needs a redesign or whose containment is disputed, and a pre-existing one are ticketed
-and linked. A new LOW finding does not restart full suites, whole-PR panels,
-delivery stages or approval rounds. Required CI, initial review coverage, formal
-change requests and higher-severity blockers remain separate obligations.
+thread reply. Ticket and link a recurring one, one whose recurrence check (open tickets
+and earlier `recorded` lines) did not complete, one on a safety-critical pull request,
+one whose repair needs a redesign or whose containment is disputed, and a pre-existing
+one. A new LOW finding does not restart full suites, whole-PR panels, delivery stages or
+approval rounds. Required CI, initial review coverage, formal change requests and
+higher-severity blockers remain separate obligations.
 
 For a lane coordinated from the cockpit, invoke the same engine through
 `<engine-dir>/dev_session.sh pr-watch <scope> ...`. That scope-aware wrapper pins the
 repository and stores polls, acknowledgments, and review receipts in the cockpit store
-that `dev_session.sh merge <scope>` re-checks.
+that `dev_session.sh merge <scope>` re-checks. In a task worktree made by plain
+`git worktree add`, run the primary checkout's engine, from there, with an explicit PR number:
+the worktree shares its watch state but not its untracked overlay, and can refuse its receipts.
 
 **Without `gh`, the engine polls but cannot authorize a merge** (*The REST backend*, in
 `report-fields.md`). A `gh` that cannot reach GitHub's GraphQL API, as in a Claude Code
-cloud session, counts as no `gh`. `converged` works normally there, and that is the
-point: you can run the watch-and-fix loop from a session without `gh` and hand the
-merge back to one that has it. The exception is a surface the poll names in
-`unavailable_reads`, which `converged` does not cover (*The REST backend* says what to
-do about it). `dev_session.sh pr-watch <scope>` itself needs `gh`, so a gh-less session must
-invoke the engine directly, and on a **fork** checkout pass an explicit PR number.
+cloud session, counts as no `gh`. `converged` still works there, so run the loop and hand
+the merge to a session that has `gh`. `converged` does not cover a surface the poll names
+in `unavailable_reads` (*The REST backend* says what to do about it).
+`dev_session.sh pr-watch <scope>` needs `gh`, so a gh-less session must invoke the
+engine directly, and on a **fork** checkout pass an explicit PR number.
 
 **Every pull request runs `wrap-up`'s handoff test before its opening review is
 requested**, best before the pull request is opened. When the test leaves something to hand over, the record is
@@ -516,10 +516,8 @@ Self-pace on a bounded cadence — don't busy-wait:
 
 - **Review bots** land their first pass ~2–5 min after a push. Poll ~every 180–270 s
   while waiting on them (stays inside the prompt-cache window).
-- **CI** can run 20–30 min. While only checks are pending, a longer 300–600 s cadence
-  is fine.
-- After you push a fix, expect a fresh CI run + possibly a re-review — keep looping;
-  don't declare done off a stale poll.
+- **CI** can run 20–30 min. With only checks pending, 300–600 s between polls is fine.
+- After you push a fix, expect fresh CI and possibly a re-review: never stop on a stale poll.
 - A transient `merge state is UNKNOWN` blocker is expected immediately after GitHub
   receives new state; re-poll until it resolves. `BLOCKED`, `DIRTY`, `BEHIND`, a
   draft bit, or `CHANGES_REQUESTED` needs action rather than acknowledgment.
@@ -530,7 +528,9 @@ Self-pace on a bounded cadence — don't busy-wait:
 ## Stop conditions
 
 - **Converged** — `converged: true` (green + clean). Report and finish. This is the
-  goal of the loop. State `mergeable` too: convergence is not merge clearance.
+  goal of the loop. State `mergeable` too: convergence is not merge clearance. No lens
+  reads the message a squash merge lands, so whoever merges re-reads it first
+  (*Narrative preflight* in `fallback-review-panel.md`).
   - **With no review bot configured** (`review.bots: []`), there is no review to
     request and no outage to wait for, so nothing sets `review_unavailable_reason`
     and the *Reviewer unavailable* step under *Loop* never triggers. The signal is

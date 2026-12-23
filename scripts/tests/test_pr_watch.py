@@ -13055,6 +13055,190 @@ def test_record_review_classes_the_pr_from_its_own_base_and_head(
     assert saved == []
 
 
+_RECORD_LINE = "adversarial F2 LOW: accept — recorded: scripts/x.py:3, a fix would pin it"
+
+
+def _record_a_disposition(
+    pr_watch: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *,
+    declared: list[str] | None, changed: str, disposition: str, lenses: str = "adversarial,correctness",
+    source: str = "fallback:panel",
+) -> tuple[int, list[str], dict]:
+    """`main --record-review --disposition` over a real repo whose head changes ``changed``.
+
+    Returns the exit code, the posted comment bodies and the state left behind.
+    """
+    repo, _git, commit = _class_repo(tmp_path)
+    base = commit({"config/dev-model.yaml": _declaring(declared), changed: "1\n"}, "base")
+    head = commit({changed: "2\n"}, "change")
+    posts: list[str] = []
+    monkeypatch.setattr(pr_watch, "REPO_ROOT", repo)
+    monkeypatch.setattr(pr_watch, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(pr_watch, "resolve_pr", lambda explicit: 9)
+    monkeypatch.setattr(pr_watch, "require_gh_backend", lambda operation: None)
+    monkeypatch.setattr(
+        pr_watch, "fetch_review_snapshot",
+        lambda pr: {"number": pr, "headRefOid": head, "baseRefOid": base, "reviews": []},
+    )
+    monkeypatch.setattr(
+        pr_watch, "fetch_check_details", lambda pr, **kw: pr_watch.CheckDetails([], "ok")
+    )
+
+    def post(pr, body):
+        posts.append(body)
+        return "https://example.test/c/1", None
+
+    monkeypatch.setattr(pr_watch, "_post_disposition_comment", post)
+    code = pr_watch.main(["9", "--record-review", source, "--head", head,
+                          "--lenses", lenses, "--disposition", disposition])
+    return code, posts, pr_watch.load_state(9)
+
+
+@pytest.mark.parametrize(
+    ("declared", "changed", "why"),
+    [
+        ([GATE_PATH], GATE_PATH, f"it changes {GATE_PATH}"),
+        # An unclassed pull request is read as safety-critical (#1194).
+        (None, "docs/notes.md", "the PR could not be classed"),
+    ],
+)
+def test_a_recorded_route_is_refused_on_a_pr_that_owes_two_lenses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    declared: list[str] | None, changed: str, why: str,
+) -> None:
+    """#1602: safety-critical pull requests recorded LOWs that the doctrine has
+    repaired or ticketed (#1584). Refused with each finding named, before a post."""
+    pr_watch = _load_pr_watch()
+    code, posts, state = _record_a_disposition(
+        pr_watch, monkeypatch, tmp_path, declared=declared, changed=changed,
+        disposition=(
+            f"adversarial F1 MEDIUM: accept — fixed in abc1234\n{_RECORD_LINE}\n"
+            "correctness R2 F3 LOW regression: accept — record route (first occurrence)\n"
+        ),
+    )
+    assert code == 2
+    error = capsys.readouterr().err
+    assert "records adversarial F2, correctness R2 F3, and" in error
+    assert why in error and "adversarial F1" not in error
+    assert posts == [] and "review_receipt" not in state
+
+
+def test_a_recorded_route_is_refused_for_a_lens_the_receipt_does_not_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The systemize tally skips such a line; the refusal does not."""
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        lenses="correctness", disposition=_RECORD_LINE,
+    )
+    assert code == 2 and posts == []
+
+
+@pytest.mark.parametrize("severity", [" HIGH", " MEDIUM", ""])
+def test_a_recorded_route_is_refused_at_any_severity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, severity: str,
+) -> None:
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"adversarial F1{severity}: accept — recorded: x",
+    )
+    assert code == 2 and posts == []
+
+
+@pytest.mark.parametrize("source", ["fallback:delta", "coderabbit"])
+def test_a_recorded_route_is_refused_whatever_the_receipts_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    source: str,
+) -> None:
+    """A delta pass finds new LOWs too, and takes the same rule."""
+    verdicts = "".join(
+        f"{lens}:\nprose-class: confirmed\nsafety-critical: confirmed\n"
+        for lens in ("adversarial", "correctness")
+    )
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        source=source, disposition=f"{verdicts}\n{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == []
+    assert "records adversarial F2, and" in capsys.readouterr().err
+
+
+def test_a_no_break_space_before_the_first_line_does_not_hide_a_recorded_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The comment is posted stripped, so the space is gone from the posted line. An
+    earlier version checked the unstripped text and did not see the record."""
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"\u00a0{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == []
+
+
+@pytest.mark.parametrize(
+    "before", ["Reviewed the `<!--` marker handling.\n", "<!-- round 1\n--> ", "> "]
+)
+def test_a_comment_marker_in_the_prose_does_not_hide_a_recorded_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, before: str,
+) -> None:
+    """#1613's review: each of these hid the line from a version of the refusal, which
+    posted the disposition and saved the receipt."""
+    pr_watch = _load_pr_watch()
+    code, posts, state = _record_a_disposition(
+        pr_watch, monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"{before}{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == [] and "review_receipt" not in state
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    [
+        # A reader sees each of the first two as a whole record line; the search does not.
+        "adversarial F2 <!-- n -->LOW: accept — recorded: x",
+        "adversarial F2 LOW: accept — <!-- n -->recorded: x",
+        "No findings. The `<!--` handling was reviewed.",
+    ],
+)
+@pytest.mark.parametrize(
+    ("declared", "why"),
+    [([GATE_PATH], f"it changes {GATE_PATH}"), (None, "the PR could not be classed")],
+)
+def test_a_comment_marker_is_refused_on_a_pr_that_owes_two_lenses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    disposition: str, declared: list[str] | None, why: str,
+) -> None:
+    code, posts, state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=declared, changed=GATE_PATH,
+        disposition=disposition,
+    )
+    assert code == 2 and posts == [] and "review_receipt" not in state
+    error = capsys.readouterr().err
+    assert "the disposition holds `<!--`" in error and why in error
+
+
+@pytest.mark.parametrize(
+    ("changed", "disposition"),
+    [
+        # The record route, and a comment marker, stay open to a standard pull request.
+        ("docs/notes.md", _RECORD_LINE),
+        ("docs/notes.md", "No findings. The `<!--` handling was reviewed."),
+        # A ticket and a repair pass on a safety-critical one.
+        (GATE_PATH, "adversarial F2 LOW: accept — ticket #12: recorded on #11 before"),
+        (GATE_PATH, "adversarial F2 LOW: accept — repaired by delta review"),
+    ],
+)
+def test_a_disposition_without_a_barred_record_route_is_posted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, changed: str, disposition: str,
+) -> None:
+    code, posts, state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=changed,
+        disposition=disposition,
+    )
+    assert code == 0
+    assert len(posts) == 1 and disposition in posts[0]
+    assert state["review_receipt"]["source"] == "fallback:panel"
+
+
 def test_build_report_classes_the_pr_from_its_own_base_and_head(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -14554,6 +14738,50 @@ def test_the_untracked_overlay_turns_the_route_on_over_the_base(
         "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: [operator]\n"
     )
     assert pr_watch.subscription_route_logins(base) == ["operator"]
+
+
+def test_a_linked_worktree_without_an_overlay_names_the_checkout_to_run_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1607: a plain linked worktree reads the primary's receipts but not its overlay,
+    and the refusal blamed an overlay the worktree does not have."""
+    pr_watch = _load_pr_watch()
+    repo, base, _head = _route_repo(tmp_path, monkeypatch)
+    overlay = "config/dev-model.local.yaml"
+    listed = "review:\n  fallback_panel:\n    subscription_route:\n      operator_logins: [operator]\n"
+    (repo / overlay).write_text(listed)
+    linked = tmp_path / "task"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", str(linked), base],
+                   cwd=repo, env=isolated_git_env(), check=True)
+
+    def problem(checkout: Path, state_root: Path) -> str | None:
+        monkeypatch.setattr(pr_watch, "REPO_ROOT", checkout)
+        monkeypatch.setattr(pr_watch, "_STATE_ROOT", state_root)
+        logins = pr_watch.subscription_route_logins(base)
+        return pr_watch.subscription_route_problem(_OPERATOR_FACTS, logins)
+
+    general = "in the local overlay, or the overlay sets it empty"
+    # `git worktree list` prints the resolved path, as the engine's own REPO_ROOT is.
+    primary = Path(os.path.realpath(repo))
+    assert problem(primary, primary / "state") is None
+    named = problem(linked, primary / "state")
+    assert named.startswith("the route is off: ")
+    assert f"this checkout ({linked}) has no local overlay (dev-model.local.yaml)" in named
+    assert f"belong to {primary}, whose overlay it does not read: if that overlay turns" in named
+    assert general not in named
+    # The general wording stays where that is not the cause: a sandboxed state root,
+    # a worktree with an overlay of its own, and a primary checkout.
+    assert general in problem(linked, tmp_path / "sandbox")
+    (linked / overlay).write_text(listed.replace("[operator]", "[]"))
+    assert general in problem(linked, primary / "state")
+    (repo / overlay).unlink()
+    assert general in problem(primary, primary / "state")
+    # Neither checkout has an overlay, the shipped default: running from the primary
+    # would not help, so the instruction is conditional.
+    (linked / overlay).unlink()
+    assert "if that overlay turns the route on, run this from there" in problem(
+        linked, primary / "state"
+    )
 
 
 def test_a_tracked_overlay_refuses_the_route(

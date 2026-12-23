@@ -404,6 +404,9 @@ review:
     # The merge gate itself: `dev_session.sh merge` authorizes on its verdict.
     - "scripts/lib/merge_predicate.py"
     - "scripts/devkit/lib/merge_predicate.py"
+    # What `pr_watch.py --record-review` refuses a recorded LOW by (#1602).
+    - "scripts/lib/disposition_lines.py"
+    - "scripts/devkit/lib/disposition_lines.py"
     - "scripts/sweep_scratch.py"
     - "scripts/devkit/sweep_scratch.py"
     - "scripts/session_cleanup.py"
@@ -870,11 +873,14 @@ scratch:
   # absolute path of the checkout the engine runs from, with every
   # non-alphanumeric character replaced by `-` (Claude Code's project-dir
   # naming), so a lane or second checkout names its own directory, not this
-  # one's. The default below is this checkout's Claude Code session scratchpads,
-  # one entry per session, at macOS's temp root; on another system, point it at
-  # that system's Claude Code temp directory. A review lens's copies are covered
-  # when they sit in the session scratchpad, as fallback-review-panel.md's Scratch
-  # namespace item requires; a copy made directly under the system temp dir is not.
+  # one's. The first default below is Claude Code's temp directory for this
+  # checkout, one entry per session, at macOS's temp root; on another system, point
+  # it at that system's Claude Code temp directory. On a client that keeps session
+  # scratchpads somewhere else (Claude Code 2.1.355, on 2026-12-22, kept every
+  # project's under /private/tmp/claude-{uid}/s), that directory holds the sessions'
+  # command output only, and no root here covers the scratchpads. A review lens's
+  # copies are covered when they sit under an expanded root, as in the allocated
+  # round fallback-review-panel.md requires; a copy made anywhere else is not.
   # With session_registry configured, allocate through session_cleanup.py allocate
   # under an expanded root below; it persists the sweeper's ownership receipt.
   # Without the registry, use sweep_scratch.py --create-review-round.

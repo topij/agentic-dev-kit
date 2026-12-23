@@ -3185,6 +3185,49 @@ def test_the_route_reaches_the_rendered_lens_and_verifier_prompts(repo, tmp_path
         assert "operator subscription route" not in strict, flags
 
 
+@pytest.mark.parametrize("delta", [False, True], ids=["opening", "delta"])
+def test_the_route_prompt_carries_an_offline_preflight_and_names_it_as_the_exception(
+    repo, monkeypatch, capsys, delta
+):
+    """#1608: of two lenses given one route rule and one preflight section, one ran the
+    invocation and one refused it as a network request. The rule now names it as its
+    exception, and the invocation carries uv's offline flag. A delta lens gets both."""
+    pp = _load()
+    monkeypatch.setattr(pp, "_route_check", lambda pr, head, root: None)
+    base, reviewed = _revs(repo)
+    flags = ["--lens", "adversarial", "--branch", "b", "--pr", "9"]
+    if delta:
+        (repo / "scripts" / "fix.py").write_text("x = 1\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "fix round")
+        flags += ["--last-reviewed", reviewed, *DRAWS]
+    head = _git(repo, "rev-parse", "HEAD")
+    tree = _detached_tree(repo, repo.parent, head)
+
+    def prompt(*extra: str) -> str:
+        code = pp.main(["--root", str(repo), "--head", head, "--base", base,
+                        "--scratch", tree, *flags, *extra])
+        captured = capsys.readouterr()
+        assert code == 0, captured.err
+        return captured.out
+
+    def invocation(text: str) -> str:
+        found = [line for line in text.splitlines()
+                 if line.startswith("uv run ") and "check_record_prose.py" in line]
+        assert len(found) == 1
+        return found[0]
+
+    routed, strict = prompt("--route", "subscription"), prompt()
+    rule = next(line for line in routed.splitlines() if "(operator subscription route)" in line)
+    exception = rule.index("**One exception: the preflight invocation")
+    assert rule.index("Make no network request") < exception
+    assert "Run it exactly as emitted." in rule[exception:]
+    assert "One exception: the preflight invocation" not in strict
+    # The flag is the only difference between the two invocations.
+    assert invocation(routed).startswith("uv run --offline --no-config --no-project --isolated ")
+    assert invocation(routed).replace(" --offline", "", 1) == invocation(strict)
+
+
 def test_a_route_prompt_is_refused_for_a_pr_that_does_not_qualify(repo, monkeypatch, capsys):
     """Checked before the prompt exists, not only when the receipt is recorded
     (#1566 panel, adversarial F1)."""

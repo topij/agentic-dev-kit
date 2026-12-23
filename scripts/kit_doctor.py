@@ -381,6 +381,10 @@ KIT_OWNED: tuple[tuple[str, str], ...] = (
     # repo-only reviewer eval.
     ("scripts/lib/markdown_fences.py", "engine"),
     ("scripts/tests/test_markdown_fences.py", "test"),
+    # The typed disposition grammar, imported by `pr_watch.py --record-review`
+    # (#1602) and the systemize digest.
+    ("scripts/lib/disposition_lines.py", "engine"),
+    ("scripts/tests/test_disposition_lines.py", "test"),
     ("scripts/lib/devmodel_config.py", "engine"),
     # Run as a command by `dev_session.sh` and `reconcile_sessions.sh`, which is
     # an edge `derive_dependencies` cannot see (it does not scan shell), and

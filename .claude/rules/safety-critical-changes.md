@@ -36,6 +36,9 @@ paths:
   # change here weakens every self-merge as directly as one to the wrapper.
   - "scripts/lib/merge_predicate.py"
   - "scripts/devkit/lib/merge_predicate.py"
+  # What `pr_watch.py --record-review` refuses a recorded LOW by (#1602).
+  - "scripts/lib/disposition_lines.py"
+  - "scripts/devkit/lib/disposition_lines.py"
   - "scripts/sweep_scratch.py"
   - "scripts/devkit/sweep_scratch.py"
   - "scripts/session_cleanup.py"

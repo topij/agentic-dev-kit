@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import markdown_fences
+from disposition_lines import LINE, STANCES
 
 from . import identity
 from .config import CANONICAL_SEVERITIES, Settings, normalize_login
@@ -135,8 +136,9 @@ def _finding(kind: str, comment: dict[str, Any], source: dict[str, str], *, path
 # `pr_watch.py --record-review --disposition` posts (#772). Its first lines are
 # fixed by that engine; the rest is the cockpit's prose, in which each finding is
 # one typed line (fallback-review-panel.md *Typed dispositions*). Only that line
-# grammar is read, only after the engine's header, and only from a trusted
-# author: neither the marker nor the prose makes a comment evidence by itself.
+# grammar is read (`lib/disposition_lines.py`), only after the engine's header, and
+# only from a trusted author: neither the marker nor the prose makes a comment
+# evidence by itself.
 _DISPOSITION_HEADER = re.compile(
     r"<!-- pr-watch:disposition head=(?P<head>[0-9a-f]{7,40}) -->\n"
     r"## Review disposition — [^\n]*\n"
@@ -145,14 +147,6 @@ _DISPOSITION_HEADER = re.compile(
     r"- review source: `(?P<source>[^`\n]*)`\n"
     r"- lenses: (?P<lenses>[^\n]*)\n"
 )
-_DISPOSITION_LINE = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+)?`?(?P<lens>[A-Za-z0-9_.-]+)(?: R(?P<round>[1-9][0-9]*))? F(?P<n>[1-9][0-9]*)"
-    r"(?: (?P<severity>[A-Za-z0-9-]+))?(?: (?P<regression>(?i:regression)))?"
-    r": (?P<stance>(?i:accept|dispute-evidence|dispute-concern))"
-    r"(?=[ :—`]|$)[^\n]*$",
-    re.MULTILINE,
-)
-STANCES = ("accept", "dispute-evidence", "dispute-concern")
 
 
 def unfenced(prose: str) -> str:
@@ -206,7 +200,7 @@ def disposition_findings(comment: dict[str, Any], source: dict[str, str],
     if header is None:
         return None, []
     findings: dict[tuple[str, str | None, str], dict[str, Any]] = {}
-    for match in _DISPOSITION_LINE.finditer(unfenced(header["prose"])):
+    for match in LINE.finditer(unfenced(header["prose"])):
         lens, review_round, number = match.group("lens"), match.group("round"), match.group("n")
         if lens not in header["lenses"] or (lens, review_round, number) in findings:
             continue
