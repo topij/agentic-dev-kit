@@ -14,7 +14,7 @@ row that relies on one says `judgement, unenforced` and names it under *Notes*.
 | A shipped kit-owned file names an engine as `<engine-dir>/…`, not a bare `scripts/` path | the test's own docstring | `test_no_shipped_kit_owned_file_hardcodes_a_bare_engine_path` in `scripts/tests/test_kit_doctor.py` |
 | Numbers in prose carry a command, revision and date stamp | `AGENTS.md` *Numbers in prose* | judgement, unenforced |
 | No closing keyword next to an issue the change does not close | `AGENTS.md` *Ground rules* | judgement, unenforced |
-| A stale or wrong claim in a branch commit message is not a finding where the merge lands the title and description instead | `docs/agentic-dev-kit/fallback-review-panel.md` *Narrative preflight*; `AGENTS.md` *Ground rules* | judgement, unenforced |
+| A lens reviews every commit message, apart from the one exception that section states | `docs/agentic-dev-kit/fallback-review-panel.md` *Narrative preflight*; `AGENTS.md` *Ground rules* | judgement, unenforced |
 | An observable change adds its own `changelog.d/` fragment | `AGENTS.md` *Ground rules* | judgement, unenforced |
 | `AGENTS.md` stays within its line budget | `config/dev-model.yaml` `doc_budgets` | judgement, unenforced |
 
