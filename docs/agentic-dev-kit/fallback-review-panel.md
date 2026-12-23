@@ -285,11 +285,11 @@ The preflight does not decide whether a file or a sentence is record prose.
 The isolated correctness lens still reviews the full diff and commit messages.
 It checks **executed spans** at full severity: `▶ Next:` starters and their
 continuations, instructions and preconditions wherever they occur in the
-narrative, and every commit message. It does not see the squash message where the
-forge squashes with the pull request's description: no lens reads the description,
-and an app or a person can edit it after the last receipt. The session re-reads the
-title and the description immediately before the merge, against the rules the
-repository's `AGENTS.md` sets for a squash message (`#1609`). Nothing
+narrative, and every commit message. It does not see the message a squash merge
+lands. Where the forge builds that from the pull request's title and description,
+neither is in the diff, and an app or a person can edit them after the last receipt.
+However the message is composed, whoever merges re-reads it immediately before the
+merge, against the rules the repository's `AGENTS.md` sets for one (`#1609`). Nothing
 outside a recognized marker is presumed inert. If the lens cannot establish a
 sentence's consumers or effects, it treats that sentence as executed prose.
 The launch prompt quotes this section rather than accepting an author's claim
@@ -1512,7 +1512,8 @@ Choose and record a disposition on the PR:
     severity under *Pre-existing findings*.
 
   That refusal reads only typed lines (*Typed dispositions*), and only how the route
-  opens (`recorded` or `record route`), so write a record that way. *A reviewer
+  opens (`recorded` or `record route`), so write a record that way. It reads a line
+  inside a fence or an HTML comment too: quote an earlier round's line with `>`. *A reviewer
   checks* the rest: on a safety-critical pull request, a record clause later in a
   line, one outside the typed form, a thread reply opening with `recorded:`, a
   disposition posted by hand instead of through `--disposition`, and a line recorded

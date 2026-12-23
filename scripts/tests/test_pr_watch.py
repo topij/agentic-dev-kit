@@ -13061,6 +13061,7 @@ _RECORD_LINE = "adversarial F2 LOW: accept — recorded: scripts/x.py:3, a fix w
 def _record_a_disposition(
     pr_watch: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *,
     declared: list[str] | None, changed: str, disposition: str, lenses: str = "adversarial,correctness",
+    source: str = "fallback:panel",
 ) -> tuple[int, list[str], dict]:
     """`main --record-review --disposition` over a real repo whose head changes ``changed``.
 
@@ -13087,7 +13088,7 @@ def _record_a_disposition(
         return "https://example.test/c/1", None
 
     monkeypatch.setattr(pr_watch, "_post_disposition_comment", post)
-    code = pr_watch.main(["9", "--record-review", "fallback:panel", "--head", head,
+    code = pr_watch.main(["9", "--record-review", source, "--head", head,
                           "--lenses", lenses, "--disposition", disposition])
     return code, posts, pr_watch.load_state(9)
 
@@ -13130,6 +13131,60 @@ def test_a_recorded_route_is_refused_for_a_lens_the_receipt_does_not_name(
         lenses="correctness", disposition=_RECORD_LINE,
     )
     assert code == 2 and posts == []
+
+
+@pytest.mark.parametrize("severity", [" HIGH", " MEDIUM", ""])
+def test_a_recorded_route_is_refused_at_any_severity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, severity: str,
+) -> None:
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"adversarial F1{severity}: accept — recorded: x",
+    )
+    assert code == 2 and posts == []
+
+
+@pytest.mark.parametrize("source", ["fallback:delta", "coderabbit"])
+def test_a_recorded_route_is_refused_whatever_the_receipts_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    source: str,
+) -> None:
+    """A delta pass finds new LOWs too, and takes the same rule."""
+    verdicts = "".join(
+        f"{lens}:\nprose-class: confirmed\nsafety-critical: confirmed\n"
+        for lens in ("adversarial", "correctness")
+    )
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        source=source, disposition=f"{verdicts}\n{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == []
+    assert "records adversarial F2, and" in capsys.readouterr().err
+
+
+def test_the_text_checked_for_a_recorded_route_is_the_text_posted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The comment is posted stripped. Checked unstripped, a leading no-break space kept
+    the first line from the grammar, and the posted line was a record."""
+    code, posts, _state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"\u00a0{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == []
+
+
+def test_a_comment_marker_in_the_prose_does_not_hide_a_recorded_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """#1613's review: a `<!--` in a code span hid every later line from the refusal,
+    which posted the disposition and saved the receipt."""
+    pr_watch = _load_pr_watch()
+    code, posts, state = _record_a_disposition(
+        pr_watch, monkeypatch, tmp_path, declared=[GATE_PATH], changed=GATE_PATH,
+        disposition=f"Reviewed the `<!--` marker handling.\n{_RECORD_LINE}",
+    )
+    assert code == 2 and posts == [] and "review_receipt" not in state
 
 
 @pytest.mark.parametrize(
@@ -14669,12 +14724,10 @@ def test_a_linked_worktree_without_an_overlay_names_the_checkout_to_run_from(
     linked = tmp_path / "task"
     subprocess.run(["git", "worktree", "add", "-q", "--detach", str(linked), base],
                    cwd=repo, env=isolated_git_env(), check=True)
-    monkeypatch.setattr(pr_watch, "fetch_route_facts", lambda pr: dict(_OPERATOR_FACTS))
 
     def problem(checkout: Path, state_root: Path) -> str | None:
         monkeypatch.setattr(pr_watch, "REPO_ROOT", checkout)
         monkeypatch.setattr(pr_watch, "_STATE_ROOT", state_root)
-        # Without a base, so an admitted login is judged on the stubbed facts alone.
         logins = pr_watch.subscription_route_logins(base)
         return pr_watch.subscription_route_problem(_OPERATOR_FACTS, logins)
 

@@ -32,7 +32,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "eb50e755d86a904e95a16e363bc3287fb90879e36c7ecf12938afd3867c9bb71"
+      "sha256": "4b7048f255228642392b0e29d4e66daf6264b6adff34c6be86c8d8b949cfefde"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
@@ -124,7 +124,7 @@
     },
     "docs/agentic-dev-kit/workflows/pr-watch.md": {
       "role": "workflow",
-      "sha256": "731b50b82a5e145cc18162e17ef704caef29d78143f7be9b4649981502d4c959"
+      "sha256": "237f3174e49f3bc5b2db9874c83d1b4ff8d436e6bd055ee8316f68a788f88290"
     },
     "docs/agentic-dev-kit/workflows/pr-watch/report-fields.md": {
       "required_by": [
@@ -390,7 +390,7 @@
         "scripts/pr_watch.py"
       ],
       "role": "engine",
-      "sha256": "b408d8f3fed90893d06a770af7130edd812fc07672c7db919662a9a692cf5f89"
+      "sha256": "f265d8f2533b320839760b233b192635737b4988f4b0074113edc4d7859f8cf8"
     },
     "scripts/lib/isolated_guest.py": {
       "role": "engine",
@@ -741,7 +741,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "13ba46d4c0da6853434b411a6910800cd951a15774111ff058346084300d9f52"
+      "sha256": "82113073aadc7119f8eb4081a1ced4c405ef3e96e76a460063ef5e1995794e82"
     },
     "scripts/reconcile_sessions.sh": {
       "role": "engine",
@@ -845,7 +845,7 @@
     },
     "scripts/tests/test_disposition_lines.py": {
       "role": "test",
-      "sha256": "943ed30c949deaadfa297c728decc9602b9bdfc1409ae573a75571848a22032d"
+      "sha256": "6b191b4fa2abc42f8c351215310ff5236f44552a3c6aebf6e2d4d43097daed44"
     },
     "scripts/tests/test_finalize_triage.py": {
       "role": "test",
@@ -925,7 +925,7 @@
     },
     "scripts/tests/test_pr_watch.py": {
       "role": "test",
-      "sha256": "874f7c445f53a281462fc4122b3ee87422cbf2589e5fa01656dea7d32de794ee"
+      "sha256": "30916bbe50e7366d17b364e13cef677914317809f66cef5f670f00b09df37b95"
     },
     "scripts/tests/test_pre_push_hook.py": {
       "role": "test",

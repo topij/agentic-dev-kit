@@ -4345,8 +4345,10 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
 #   declares no `review.safety_critical_paths` therefore has no record route here;
 # - the same line on a pull request classed standard: accepted;
 # - `ticket`, a fix, a delta pass, or a `dispute-*` stance: accepted;
-# - a line in a blockquote, a fence or an HTML comment: not read. It is a quotation,
-#   such as an earlier round's line, and post-merge-systemize does not count it;
+# - a line in a fence or an HTML comment: refused like any other. Skipping those rests
+#   on a reading of Markdown that a `<!--` in a code span defeats, and every later
+#   line was then skipped with it (#1613's review);
+# - a line in a blockquote: not read. It is how a disposition quotes another round's;
 # - a record clause past a route's first words (`fixed in abc1234; the rest
 #   recorded`), a line outside the typed grammar (#1516's were free-form bullets),
 #   and a thread reply opening `recorded:`: NOT seen;
@@ -4358,21 +4360,22 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
 # The cases not seen stay with the reviewer's reading.
 #
 # The grammar is `lib/disposition_lines.py`, which post-merge-systemize reads the
-# posted comment with, so a line this misses is one the backfill misses too. It is
-# imported where it is used: a poll never needs it, and an install without the file
-# fails here, before anything is posted or saved.
+# posted comment with; the text read here is the text posted. It is imported where it
+# is used: a poll never needs it, and an install without the file fails here, before
+# anything is posted or saved.
 def check_record_route(review_class: object, disposition: str | None) -> None:
     """Refuse a disposition that records a finding on a PR that owes two lenses (#1602)."""
     if disposition is None or _lens_floor(review_class) == 1:
         return
-    from disposition_lines import finding_name, takes_record_route, typed_lines  # noqa: PLC0415
+    from disposition_lines import recorded_findings  # noqa: PLC0415
 
-    recorded = [finding_name(line) for line in typed_lines(disposition) if takes_record_route(line)]
+    recorded = recorded_findings(disposition.strip())
     if recorded:
         raise ValueError(
             f"the disposition records {', '.join(recorded)}, and this pull request may not "
             f"take the record route: {_describe_review_class(review_class)}. Repair each one, "
-            "or defer it by ticket and open its route with the ticket "
+            "or defer it by ticket and open its route with the ticket. Quote another "
+            "round's line with `>`; a fence or a comment does not exempt it "
             "(fallback-review-panel.md, *LOW findings: delta review or ticket*)"
         )
 

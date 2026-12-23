@@ -516,10 +516,8 @@ Self-pace on a bounded cadence — don't busy-wait:
 
 - **Review bots** land their first pass ~2–5 min after a push. Poll ~every 180–270 s
   while waiting on them (stays inside the prompt-cache window).
-- **CI** can run 20–30 min. While only checks are pending, a longer 300–600 s cadence
-  is fine.
-- After you push a fix, expect a fresh CI run + possibly a re-review — keep looping;
-  don't declare done off a stale poll.
+- **CI** can run 20–30 min. With only checks pending, 300–600 s between polls is fine.
+- After you push a fix, expect fresh CI and possibly a re-review: never stop on a stale poll.
 - A transient `merge state is UNKNOWN` blocker is expected immediately after GitHub
   receives new state; re-poll until it resolves. `BLOCKED`, `DIRTY`, `BEHIND`, a
   draft bit, or `CHANGES_REQUESTED` needs action rather than acknowledgment.
@@ -530,7 +528,9 @@ Self-pace on a bounded cadence — don't busy-wait:
 ## Stop conditions
 
 - **Converged** — `converged: true` (green + clean). Report and finish. This is the
-  goal of the loop. State `mergeable` too: convergence is not merge clearance.
+  goal of the loop. State `mergeable` too: convergence is not merge clearance. No lens
+  reads the message a squash merge lands, so whoever merges re-reads it first
+  (*Narrative preflight* in `fallback-review-panel.md`).
   - **With no review bot configured** (`review.bots: []`), there is no review to
     request and no outage to wait for, so nothing sets `review_unavailable_reason`
     and the *Reviewer unavailable* step under *Loop* never triggers. The signal is

@@ -7,8 +7,9 @@ A fallback panel's findings reach a pull request as one typed line each
 
 ``lib/systemize/normalize.py`` reads those lines out of a posted comment, and
 ``pr_watch.py --record-review`` reads them in the text it is about to post
-(#1602). The grammar lives here once, so a line one of them counts is a line the
-other counts too.
+(#1602). The line grammar lives here once. What each does with a line is its own:
+systemize skips quotations, lenses the receipt does not name and repeated ids, and
+the refusal skips none of those.
 
 Stdlib only, plus ``markdown_fences``: ``pr_watch.py`` has no dependencies.
 """
@@ -28,9 +29,11 @@ _LINE = re.compile(
     r"(?=[ :—`]|$)(?P<rest>[^\n]*)$",
     re.MULTILINE,
 )
-# What may stand between the stance and the route's first word: spaces, dashes,
-# a colon, an opening bracket, and Markdown emphasis or code marks.
-_RECORD_ROUTE = re.compile(r"[\s:\-–—(\[*_`]*record(?:ed\b|[ -]route\b)", re.IGNORECASE)
+# Emphasis and code marks are dropped before the route is read, so `_recorded_` and
+# `**record** route` read as the words they show. What may still stand between the
+# stance and the route's first word: spaces, dashes, a colon, an opening bracket.
+_MARKS = re.compile(r"[*_`]")
+_RECORD_ROUTE = re.compile(r"[\s:\-–—(\[]*record(?:ed\b|[ -]route\b)", re.IGNORECASE)
 
 
 def unfenced(prose: str) -> str:
@@ -61,10 +64,25 @@ def takes_record_route(line: re.Match[str]) -> bool:
     recorded``, is not seen: past its first words a route is prose. A ``dispute-*``
     line names no route.
     """
-    return line["stance"].lower() == "accept" and _RECORD_ROUTE.match(line["rest"]) is not None
+    route = _MARKS.sub("", line["rest"])
+    return line["stance"].lower() == "accept" and _RECORD_ROUTE.match(route) is not None
 
 
 def finding_name(line: re.Match[str]) -> str:
     """``<lens> [R<k>] F<n>``, as the line names its finding."""
     tag = f" R{line['round']}" if line["round"] else ""
     return f"{line['lens']}{tag} F{line['n']}"
+
+
+def recorded_findings(prose: str) -> list[str]:
+    """Every finding a typed line in ``prose`` records, for a gate that must miss none.
+
+    :func:`typed_lines` skips quotations by a reading of Markdown that can hide a
+    line GitHub shows: a ``<!--`` inside a code span hides every line after it. A
+    count can live with that and a refusal cannot, so this reads the text both ways,
+    as written and with fences and comments cut out, and takes a line either one
+    finds. A line quoted in a fence or a comment is therefore named too. One quoted
+    with ``>`` is not: it does not match the grammar.
+    """
+    lines = [*_LINE.finditer(prose.replace("\r\n", "\n")), *typed_lines(prose)]
+    return list(dict.fromkeys(finding_name(line) for line in lines if takes_record_route(line)))

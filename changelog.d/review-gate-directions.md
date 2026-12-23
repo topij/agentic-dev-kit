@@ -3,13 +3,14 @@
 BREAKING: `pr_watch.py --record-review` exits 2, posts nothing and writes no receipt when
 its `--disposition` takes the record route for a finding (a typed line whose route opens
 `recorded` or `record route`) and the pull request's computed review class is not
-`standard`. The message names each finding. Repair the finding, or defer it by ticket and
+`standard`. The message names each finding. A line inside a fence or an HTML comment
+counts too: quote an earlier round's line with `>`. Repair the finding, or defer it by ticket and
 open its route with the ticket. A pull request the engine cannot class counts as
 safety-critical, so a repository that declares no `review.safety_critical_paths` can no
 longer post a `recorded` line through `--record-review`: declare the list, or ticket.
 
 CHANGED: `pr_watch.py` and `lib/systemize/normalize.py` import the new
-`lib/disposition_lines.py`, which imports `lib/markdown_fences.py`. Copy both beside your
+`lib/disposition_lines.py`, which imports `lib/markdown_fences.py`. Copy both into your
 `lib/` when you take either file. Without them `--record-review --disposition` fails on a
 pull request that owes two lenses, and the systemize digest engine fails on import.
 

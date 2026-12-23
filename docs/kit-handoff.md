@@ -381,7 +381,7 @@ On 2026-11-22 the operator closed #1370 (delivered by #1440) and #345 (delivered
 checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [topij]` under `systemize:` (read on
 2026-12-09), so the record route's backfill runs are made from that checkout; the tracked value stays `[]`.
 
-▶ Next: the record route's standing `post-merge-systemize backfill` and `recorded` search, due by 2026-12-26 unless the operator accepts the 2026-12-22 run as it (status above). Then, in the order the operator chose on 2026-12-09, after step 5a's budget half (`config/kit-doc-budgets.yaml`): the
+▶ Next: the record route's standing `post-merge-systemize backfill` and `recorded` search, due by 2026-12-26 unless the operator accepts the 2026-12-22 run as that one (status above). Then, in the order the operator chose on 2026-12-09, after step 5a's budget half (`config/kit-doc-budgets.yaml`): the
 first tag (D5, step 6a); step 3e's triage half (#1171); and step 3d's remainder above. Not in that order yet:
 step 5a's evidence companions, a workflow per pull request. Step 8's ruling 1 was due
 for revisit with the D3 judgement; as of 2026-12-18 it had not been revisited. The plan's *Status and re-assessment on
