@@ -103,6 +103,13 @@
 # reviewer outage, so each such PR carries one more comment to acknowledge
 # before `converged`. The panel review is owed either way.
 reviews:
+  # The app must not write into the pull request's description: this repository
+  # squashes with it, so it is the commit message on `main`, and no review reads it
+  # (#1609; on #1606 the app appended its summary there). The key and its default of
+  # `true` are from the vendor's published schema, read 2026-12-22. It had not been
+  # seen to take effect when it was added: read the `userContentEdits` of a later
+  # pull request, and allow for the caching noted under ruling 1.
+  high_level_summary: false
   auto_review:
     # Review at PR open when the hourly unit allows (ruling 3). Ruling 2 had this
     # off and requested the unit at the converged head instead.

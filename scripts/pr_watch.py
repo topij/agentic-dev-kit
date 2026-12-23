@@ -4330,6 +4330,53 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
         )
 
 
+# The record route defers a LOW by naming it in its disposition line and nothing
+# else. fallback-review-panel.md keeps it off a safety-critical pull request, whose
+# LOWs are repaired or ticketed. That was a reviewer's reading until #1602: the D3
+# trial found the route used on such pull requests after they merged (#1584).
+#
+# What is refused, and what is not (safety-critical-changes.md rule 3):
+#
+# - a typed line whose route opens `recorded` or `record route`, at any severity, for
+#   a lens `--lenses` names or not, whatever the receipt's source: refused when the
+#   pull request owes two lenses;
+# - the same line when the pull request could not be classed: refused, as every
+#   unclassed pull request is read as safety-critical (#1194). A repository that
+#   declares no `review.safety_critical_paths` therefore has no record route here;
+# - the same line on a pull request classed standard: accepted;
+# - `ticket`, a fix, a delta pass, or a `dispute-*` stance: accepted;
+# - a line in a blockquote, a fence or an HTML comment: not read. It is a quotation,
+#   such as an earlier round's line, and post-merge-systemize does not count it;
+# - a record clause past a route's first words (`fixed in abc1234; the rest
+#   recorded`), a line outside the typed grammar (#1516's were free-form bullets),
+#   and a thread reply opening `recorded:`: NOT seen;
+# - a receipt recorded without `--disposition`, its lines in a comment posted by
+#   hand: NOT seen, because there is no text here to read;
+# - a line posted while the pull request was classed standard, which a later push
+#   makes safety-critical: NOT re-read. The class is the one at this call.
+#
+# The cases not seen stay with the reviewer's reading.
+#
+# The grammar is `lib/disposition_lines.py`, which post-merge-systemize reads the
+# posted comment with, so a line this misses is one the backfill misses too. It is
+# imported where it is used: a poll never needs it, and an install without the file
+# fails here, before anything is posted or saved.
+def check_record_route(review_class: object, disposition: str | None) -> None:
+    """Refuse a disposition that records a finding on a PR that owes two lenses (#1602)."""
+    if disposition is None or _lens_floor(review_class) == 1:
+        return
+    from disposition_lines import finding_name, takes_record_route, typed_lines  # noqa: PLC0415
+
+    recorded = [finding_name(line) for line in typed_lines(disposition) if takes_record_route(line)]
+    if recorded:
+        raise ValueError(
+            f"the disposition records {', '.join(recorded)}, and this pull request may not "
+            f"take the record route: {_describe_review_class(review_class)}. Repair each one, "
+            "or defer it by ticket and open its route with the ticket "
+            "(fallback-review-panel.md, *LOW findings: delta review or ticket*)"
+        )
+
+
 def _post_disposition_comment(pr: int, body: str) -> tuple[str, str | None]:
     """Post one disposition comment on ``pr``; return ``(url, ack_key)``.
 
@@ -4776,7 +4823,9 @@ def record_review(
 
     A ``fallback:delta`` receipt is refused, before the pull request is read,
     unless ``disposition`` carries each named lens's draw verdicts; see
-    :func:`check_delta_verdicts` (#921).
+    :func:`check_delta_verdicts` (#921). Any receipt is refused when ``disposition``
+    takes the record route for a finding and :func:`pr_review_class` does not class
+    the pull request standard; see :func:`check_record_route` (#1602).
 
     ``repair_pending`` records that the review's repair is committed but not yet
     pushed: the receipt is taken at the reviewed head, as a later delta needs, and
@@ -4856,6 +4905,7 @@ def record_review(
             f"{_describe_review_class(review_class)}. Run the panel and record "
             "it under review.fallback_panel.receipt_source"
         )
+    check_record_route(review_class, disposition)
     now = now or datetime.now(timezone.utc)
     state = load_state(pr)
     # Stays "ok" under an explicit override: `override` already records that the
@@ -5413,16 +5463,37 @@ def fetch_route_facts(pr: int) -> dict:
     }
 
 
+def _no_logins_reason() -> str:
+    """Why the operator list is empty, naming the checkout when that is the cause.
+
+    A worktree made by plain `git worktree add` reads the primary checkout's receipts
+    (:func:`_resolve_state_root`) but not its local overlay, which is untracked. A
+    receipt the primary accepts is then refused here, and the general wording blamed
+    an overlay this checkout does not have (#1607). Only the wording depends on this:
+    the overlay is still read from this checkout alone.
+    """
+    overlay = (REPO_ROOT / _config_rel_path()).with_suffix(".local.yaml")
+    primary = primary_worktree(REPO_ROOT)
+    if overlay.is_file() or primary == REPO_ROOT or primary / "state" != _STATE_ROOT:
+        return (
+            f"{SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base "
+            "and in the local overlay, or the overlay sets it empty"
+        )
+    return (
+        f"{SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base, and this checkout "
+        f"({REPO_ROOT}) has no local overlay ({overlay.name}). The receipts it reads "
+        f"belong to {primary}, whose overlay it does not read: if that overlay turns "
+        "the route on, run this from there, with the pull request number"
+    )
+
+
 def subscription_route_problem(facts: object, logins: list[str]) -> str | None:
     """Why a PR does not qualify for the subscription route, or ``None``.
 
     See the enumeration above this section for every case and its answer.
     """
     if not logins:
-        return (
-            f"the route is off: {SUBSCRIPTION_LOGINS_KEY} is empty at the PR's base "
-            "and in the local overlay, or the overlay sets it empty"
-        )
+        return f"the route is off: {_no_logins_reason()}"
     if not isinstance(facts, dict):
         return "the PR's author and head repository could not be read"
     author = facts.get("author")
