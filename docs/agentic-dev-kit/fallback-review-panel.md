@@ -285,8 +285,11 @@ The preflight does not decide whether a file or a sentence is record prose.
 The isolated correctness lens still reviews the full diff and commit messages.
 It checks **executed spans** at full severity: `▶ Next:` starters and their
 continuations, instructions and preconditions wherever they occur in the
-narrative, and every commit message. It does not see the message a squash merge
-lands. Where the forge builds that from the pull request's title and description,
+narrative, and every commit message the merge lands. Where the repository's
+`AGENTS.md` says that its merge lands the pull request's title and description
+in place of the branch's commit messages, a stale or wrong claim in a branch
+commit message is not a finding. Where it says nothing, every commit message counts as
+landing. The lens does not see the message a squash merge lands. Where the forge builds that from the pull request's title and description,
 neither is in the diff, and an app or a person can edit them after the last receipt.
 However the message is composed, whoever merges re-reads it immediately before the
 merge, against the rules the repository's `AGENTS.md` sets for one (`#1609`). Nothing

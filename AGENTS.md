@@ -191,6 +191,10 @@ settled by the rules above.
   adjacent to an issue number you do not intend to close — on any surface (PR body,
   commit message, squash message), in any form, even negated or inside code spans.
   Write "#N stays open" instead.
+- A pull request here is squash-merged, which lands its title and description in place
+  of the branch's commit messages. A lens reads this under *Narrative preflight* in
+  `docs/agentic-dev-kit/fallback-review-panel.md`; the closing-keyword rule above still
+  covers every surface.
 
 ## Working across two trees
 

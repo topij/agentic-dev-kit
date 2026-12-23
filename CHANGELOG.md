@@ -49,8 +49,8 @@ that same entry.
 **PR** that made the change, because the entry is authored in that PR rather than
 stamped on afterwards — see `AGENTS.md`, Ground rules. Fragments are authored in their
 PR too, and the lookup names the commit that wrote each one; a squash merge's subject
-ends with its PR number. There are no release tags:
-adopters pin a kit *commit*, not a version.
+ends with its PR number. Release tags are annotated and named by date, the first being
+`2026-12-23`. Adopters pin a tag or a kit *commit*, not a version number.
 
 **Axes.** `BREAKING (…)` — a repo pinning the old contract fails. `CHANGED` —
 observable but compatible. `ADDED` — new surface you may adopt or ignore.
