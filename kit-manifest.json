@@ -32,7 +32,7 @@
     },
     "docs/agentic-dev-kit/fallback-review-panel.md": {
       "role": "doctrine",
-      "sha256": "0b5d14c5965d52b0a70614f31baabd3d1dbd59ca1ef650cfdeb6a7cb1e114578"
+      "sha256": "3d605a2d1dc2847a4128c02190907256747754e05b9fa93634dc447196484a8b"
     },
     "docs/agentic-dev-kit/lite/adapters/claude/review/SKILL.md": {
       "role": "lite",
