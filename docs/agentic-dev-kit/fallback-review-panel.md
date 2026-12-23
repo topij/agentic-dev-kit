@@ -285,19 +285,23 @@ The preflight does not decide whether a file or a sentence is record prose.
 The isolated correctness lens still reviews the full diff and commit messages.
 It checks **executed spans** at full severity: `▶ Next:` starters and their
 continuations, instructions and preconditions wherever they occur in the
-narrative, and every commit message the merge lands. Where the repository's
-`AGENTS.md` says that its merge lands the pull request's title and description
-in place of the branch's commit messages, a stale or wrong claim in a branch
-commit message is not a finding. Where it says nothing, every commit message counts as
-landing. The lens does not see the message a squash merge lands. Where the forge builds that from the pull request's title and description,
-neither is in the diff, and an app or a person can edit them after the last receipt.
-However the message is composed, whoever merges re-reads it immediately before the
-merge, against the rules the repository's `AGENTS.md` sets for one (`#1609`). Nothing
-outside a recognized marker is presumed inert. If the lens cannot establish a
-sentence's consumers or effects, it treats that sentence as executed prose.
-The launch prompt quotes this section rather than accepting an author's claim
-that the change is harmless. This is scope guidance, not reduced coverage or
-permission to calibrate severity down.
+narrative, and every commit message. One kind of claim is exempt. Where the
+`AGENTS.md` at the pull request's base says that a merge lands the title and
+description in place of the branch's commit messages, a stale or wrong claim in
+a branch commit message is not a finding, and this overrides **Severity and
+regression**. An instruction or a closing keyword in one is still a finding, and
+a delta pass still reads every message under its own rules. The lens does not
+see the message a squash merge lands. Where the forge builds that from the pull
+request's title and description, neither is in the diff, and an app or a person
+can edit them after the last receipt. However the message is composed, whoever
+merges re-reads it immediately before the merge, against the rules the
+repository's `AGENTS.md` sets for one (`#1609`), and where the exemption applies
+confirms that it is the title and description. Nothing outside a recognized
+marker is presumed inert. If the lens cannot establish a sentence's consumers or
+effects, it treats that sentence as executed prose. The launch prompt quotes
+this section rather than accepting an author's claim that the change is
+harmless. This is scope guidance, not reduced coverage or permission to
+calibrate severity down.
 
 ## What compute a lens gets
 
