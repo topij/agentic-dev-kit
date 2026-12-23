@@ -1185,6 +1185,10 @@ def test_a_repository_git_cannot_read_refuses_the_overlay(tmp_path, breakage):
     finally:
         if breakage == "unreadable-git-dir":
             (root / ".git").chmod(0o755)
+        # Pass or fail: a git dir no ``.git`` pointer names is what ``sweep_scratch``
+        # keeps as a possible ``--separate-git-dir`` target, so one left in a review
+        # round's basetemp kept the whole round (#1279).
+        shutil.rmtree(tmp_path / "elsewhere.git", ignore_errors=True)
 
 
 def test_an_overlay_tracked_under_another_directory_case_is_refused(tmp_path):
