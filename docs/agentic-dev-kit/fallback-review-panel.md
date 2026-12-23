@@ -1513,12 +1513,12 @@ Choose and record a disposition on the PR:
 
   That refusal reads only typed lines (*Typed dispositions*), and only how the route
   opens (`recorded` or `record route`), so write a record that way. It reads a line
-  inside a fence or an HTML comment too: quote an earlier round's line with `>`. *A reviewer
-  checks* the rest: on a safety-critical pull request, a record clause later in a
-  line, one outside the typed form, a thread reply opening with `recorded:`, a
-  disposition posted by hand instead of through `--disposition`, and a line recorded
-  while the pull request was still classed standard; on any pull request, that each
-  record names a location. Like the pre-existing label, those are the author's claim
+  inside a fence, or a comment that spans lines, too: quote an earlier round's line
+  with `>`. *A reviewer checks* the rest: on a safety-critical pull request, a record
+  in other words or later in a line, one outside the typed form, a thread reply
+  opening with `recorded:`, a disposition posted by hand instead of through
+  `--disposition`, and a line recorded while the pull request was still classed
+  standard; on any pull request, that each record names a location. Like the pre-existing label, those are the author's claim
   on the pull request.
 
 **Recurrences across pull requests are found by `post-merge-systemize`.** Run

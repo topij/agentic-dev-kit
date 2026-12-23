@@ -3,16 +3,26 @@
 BREAKING: `pr_watch.py --record-review` exits 2, posts nothing and writes no receipt when
 its `--disposition` takes the record route for a finding (a typed line whose route opens
 `recorded` or `record route`) and the pull request's computed review class is not
-`standard`. The message names each finding. A line inside a fence or an HTML comment
-counts too: quote an earlier round's line with `>`. Repair the finding, or defer it by ticket and
-open its route with the ticket. A pull request the engine cannot class counts as
-safety-critical, so a repository that declares no `review.safety_critical_paths` can no
-longer post a `recorded` line through `--record-review`: declare the list, or ticket.
+`standard`. The message names each finding. Repair the finding, or defer it by ticket and
+open its route with the ticket. A line inside a fence, or inside an HTML comment that
+spans lines, counts too: quote an earlier round's line with `>`. A pull request the engine
+cannot class counts as safety-critical, so a repository that declares no
+`review.safety_critical_paths` can no longer post a `recorded` line through
+`--record-review`: declare the list, or ticket.
 
 CHANGED: `pr_watch.py` and `lib/systemize/normalize.py` import the new
-`lib/disposition_lines.py`, which imports `lib/markdown_fences.py`. Copy both into your
-`lib/` when you take either file. Without them `--record-review --disposition` fails on a
-pull request that owes two lenses, and the systemize digest engine fails on import.
+`lib/disposition_lines.py`. Copy it into your `lib/` when you take either file. Without it
+`--record-review --disposition` fails on a pull request that owes two lenses, and the
+systemize digest engine fails on import.
+
+CHANGED (config keys): the shipped `review.safety_critical_paths` adds
+`scripts/lib/disposition_lines.py` and `scripts/devkit/lib/disposition_lines.py`, because
+the refusal above rests on that file. When upgrading an existing installation, add the
+installed path (`<engine-dir>/lib/disposition_lines.py`) to your own
+`review.safety_critical_paths`, and to your runtime safety-critical bindings: the `paths:`
+list of `.claude/rules/safety-critical-changes.md`, and the sentence in your `AGENTS.md`
+that names these engines. The shipped `AGENTS.md` texts now name it there, and
+`lib/merge_predicate.py` with it, which has been on the shipped list since it was added.
 
 CHANGED: `panel_prompt.py --route subscription` emits the narrative preflight with uv's
 `--offline` flag and names it as the route rule's one exception. When uv's cache lacks a

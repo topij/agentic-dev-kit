@@ -13,7 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from disposition_lines import STANCES, typed_lines
+import markdown_fences
+from disposition_lines import LINE, STANCES
 
 from . import identity
 from .config import CANONICAL_SEVERITIES, Settings, normalize_login
@@ -148,6 +149,15 @@ _DISPOSITION_HEADER = re.compile(
 )
 
 
+def unfenced(prose: str) -> str:
+    """``prose`` without its fenced blocks and HTML comments.
+
+    ``markdown_fences`` says which lines those are; an unclosed fence or comment
+    runs to the end.
+    """
+    return "\n".join(line.visible for line in markdown_fences.scan(prose.split("\n")))
+
+
 def disposition_header(body: str) -> dict[str, Any] | None:
     """The engine-written header of a disposition comment, or ``None``."""
     match = _DISPOSITION_HEADER.match(body.replace("\r\n", "\n"))
@@ -190,7 +200,7 @@ def disposition_findings(comment: dict[str, Any], source: dict[str, str],
     if header is None:
         return None, []
     findings: dict[tuple[str, str | None, str], dict[str, Any]] = {}
-    for match in typed_lines(header["prose"]):
+    for match in LINE.finditer(unfenced(header["prose"])):
         lens, review_round, number = match.group("lens"), match.group("round"), match.group("n")
         if lens not in header["lenses"] or (lens, review_round, number) in findings:
             continue

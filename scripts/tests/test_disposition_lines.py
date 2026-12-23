@@ -16,7 +16,7 @@ from _repo_layout import engine_dir  # noqa: E402
 
 sys.path.insert(0, str(engine_dir(Path(__file__)) / "lib"))
 
-from disposition_lines import finding_name, recorded_findings, typed_lines  # noqa: E402
+from disposition_lines import recorded_findings  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -87,33 +87,37 @@ def test_each_record_line_is_named_with_its_round() -> None:
 @pytest.mark.parametrize(
     "prose",
     [
-        # Text the scanner reads as an open comment or fence, and GitHub does not.
+        # Text a Markdown scanner can read as an open comment or fence.
         "Reviewed the `<!--` marker handling.\n{line}",
         "adversarial F1 MEDIUM: accept — fixed: an unclosed `<!--` hides nothing\n{line}",
         "- note:\n  ```\n  code\n{line}",
         # A quotation spelled as a fence or a comment is refused with the rest.
         "```\n{line}\n```",
         "<!--\n{line}\n-->",
-        # Only the reading without comments sees these.
+        # Comments that close on the line.
         "<!-- note -->{line}",
+        "Reviewed the `<!--` marker handling.\n<!-- note -->{line}",
+        # Line endings and spaces a comment is posted with.
+        "No findings above LOW.\r\n{line}\r\nDone.",
+        "No findings above LOW.\r{line}",
+        "No findings above LOW.\n\u00a0{line}",
     ],
 )
-def test_no_reading_of_markdown_hides_a_record_line(prose: str) -> None:
+def test_nothing_around_a_record_line_hides_it(prose: str) -> None:
     line = "correctness F2 LOW: accept — recorded: scripts/x.py:3"
     assert recorded_findings(prose.format(line=line)) == ["correctness F2"]
 
 
-def test_a_comment_before_the_route_does_not_hide_it() -> None:
-    assert recorded_findings("correctness F2 LOW: accept — <!-- n -->recorded: x") == [
-        "correctness F2"
-    ]
+@pytest.mark.parametrize("before", ["", "Reviewed the `<!--` marker handling.\n"])
+def test_a_comment_before_the_route_does_not_hide_it(before: str) -> None:
+    line = "correctness F2 LOW: accept — <!-- n -->recorded: x"
+    assert recorded_findings(before + line) == ["correctness F2"]
 
 
-def test_a_fence_in_a_crlf_disposition_closes() -> None:
-    """Read with its carriage return the closing fence does not close, and the count
-    of typed lines would skip every line after it as quoted."""
-    prose = (
-        "```\r\nadversarial F1 LOW: accept — recorded: quoted\r\n```\r\n"
-        "correctness F2 LOW: accept — recorded: x\r\n"
-    )
-    assert [finding_name(line) for line in typed_lines(prose)] == ["correctness F2"]
+def test_a_line_wholly_inside_a_closed_comment_is_not_read() -> None:
+    assert recorded_findings("<!-- correctness F2 LOW: accept — recorded: x -->") == []
+
+
+def test_a_finding_recorded_twice_is_named_once() -> None:
+    line = "correctness F2 LOW: accept — recorded: x"
+    assert recorded_findings(f"{line} <!-- n -->\n{line}") == ["correctness F2"]
