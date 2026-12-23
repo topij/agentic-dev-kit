@@ -145,6 +145,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -530,3 +531,41 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     session.shouldfail = summary
     if exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+# --------------------------------------------------------------------------- #
+# a passing test leaves nothing in the basetemp (#895, #1279)
+# --------------------------------------------------------------------------- #
+
+_FAILED_PHASE = pytest.StashKey[bool]()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
+    """Record a failed setup or call, for ``tmp_path`` below."""
+    outcome = yield
+    if outcome.get_result().failed:
+        item.stash[_FAILED_PHASE] = True
+
+
+@pytest.fixture
+def tmp_path(tmp_path: Path, request: pytest.FixtureRequest):
+    """pytest's ``tmp_path``, deleted when the test passes or skips.
+
+    pytest keeps every test's directory until its rotation reaches the run, and the
+    rotation skips a run whose ``.lock`` a kill left behind for three days. A killed
+    full run therefore pinned everything its finished tests wrote (#895), and a
+    fixture's detached git dir kept a whole review round from being retired (#1279).
+
+    A directory whose test failed in setup or call stays, as evidence; pytest's
+    rotation still bounds it. A teardown error is reported after this has run, so it
+    keeps nothing.
+    A fixture that must not outlive a failure removes itself in a ``finally``.
+
+    A fixture override rather than ``tmp_path_retention_policy``: the setting is read
+    from the ini file, which for a vendored copy is the adopter's, and it would cover
+    the adopter's own tests when both are collected in one run.
+    """
+    yield tmp_path
+    if not request.node.stash.get(_FAILED_PHASE, False):
+        shutil.rmtree(tmp_path, ignore_errors=True)

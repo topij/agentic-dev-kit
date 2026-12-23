@@ -1960,8 +1960,18 @@ exit 2
 """
 
 
+@pytest.fixture
+def smoke_kit(_smoke_kit):
+    """The module's kit copy. Each test's ``work-*`` root is deleted when the test ends,
+    pass or fail: it holds clones the smoke run made, tens of megabytes a test, outside
+    any ``tmp_path`` (#895). The ``out-*`` record beside it stays."""
+    yield _smoke_kit
+    for work in _smoke_kit["base"].glob("work-*"):
+        shutil.rmtree(work, ignore_errors=True)
+
+
 @pytest.fixture(scope="module")
-def smoke_kit(tmp_path_factory):
+def _smoke_kit(tmp_path_factory):
     """A committed copy of the kit whose lane commands name the fake clients."""
     base = tmp_path_factory.mktemp("smoke")
     shims = base / "shims"

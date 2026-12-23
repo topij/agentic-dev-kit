@@ -227,7 +227,7 @@
     },
     "scripts/conftest.py": {
       "role": "engine",
-      "sha256": "ac6360b912b29d050e1c07dfdd86af0c1c9466009e2dd7bd4df70835f25e39a5"
+      "sha256": "9698fab013279daf99e84f650f3799c2cec4cc0dcb958e7d51493829797834a2"
     },
     "scripts/dev_session.sh": {
       "role": "engine",
@@ -274,7 +274,7 @@
         "scripts/panel_prompt.py"
       ],
       "role": "engine",
-      "sha256": "a8f6bd6eb360d9b9384b2b302b949d5d23e30b51f3b5acd2014b72076163e691"
+      "sha256": "982a632239c02f29a39af06a10cd10d6da80c5512ce2a6cd6e41f86daf100f1d"
     },
     "scripts/lane_usage.py": {
       "role": "engine",
@@ -877,7 +877,7 @@
     },
     "scripts/tests/test_kitconfig.py": {
       "role": "test",
-      "sha256": "7b33029706f8be2dd241abcbb60542ed77f9e7fc01fceefba15b2ff044645a0b"
+      "sha256": "9483af0be90cccbc98ae54d24829a25ecf783b38987ebc3ea72d6d1ab91a21d4"
     },
     "scripts/tests/test_lane_launcher.py": {
       "role": "test",
@@ -957,7 +957,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "6af30255c00fc6dcb46186bcd688509e9053ed229d026e4b7b4017e0e528a25b"
+      "sha256": "3c531b92be98ee0523356571e953a76b1087deccad44c77fed1f50a6ac1ce114"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",
@@ -1002,6 +1002,10 @@
     "scripts/tests/test_systemize_support.py": {
       "role": "test",
       "sha256": "c4016f68fab2586ae912c993eaec86a25235e878f0fbf65e31d0afcd90a2d8ac"
+    },
+    "scripts/tests/test_tmp_path_cleanup.py": {
+      "role": "test",
+      "sha256": "c6bbf7a725d137733a47b26c605e722e98fcb70060ae64ed8c36023605bba749"
     },
     "scripts/tests/test_triage_approval.py": {
       "role": "test",
