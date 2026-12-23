@@ -1513,10 +1513,13 @@ Choose and record a disposition on the PR:
 
   That refusal reads only typed lines (*Typed dispositions*), and only how the route
   opens (`recorded` or `record route`), so write a record that way, and open a ticketed
-  line with `ticket`. It searches the whole text, so a quoted line, a fence and an HTML
-  comment count too: describe an earlier round's line in other words. *A reviewer
-  checks* the rest: on a safety-critical pull request, a record
-  in other words or later in a line, one outside the typed form, a thread reply
+  line with `ticket`. It searches the whole text, so a quoted line and one in a fence
+  count too: describe an earlier round's line in other words. On the same pull requests
+  it refuses any disposition that holds `<!--`, because an HTML comment inside a typed
+  line hides the line from the search; name the marker in words, in a line pasted from a
+  lens too. *A reviewer checks* the rest: on a safety-critical pull request, a record in
+  other words or later in a route, one whose route starts on the next line or after an
+  HTML tag or entity, one outside the typed form, a thread reply
   opening with `recorded:`, a disposition posted by hand instead of through
   `--disposition`, and a line recorded while the pull request was still classed
   standard; on any pull request, that each record names a location. Like the pre-existing label, those are the author's claim

@@ -4347,14 +4347,17 @@ def check_delta_verdicts(named_lenses: list[str], disposition: str | None) -> No
 # - a route that opens any other way, such as `ticket` or a fix, and a `dispute-*`
 #   stance: accepted. `recorded as ticket #12` opens with the record words and is
 #   refused, so a ticketed line opens with `ticket`;
-# - the same words anywhere else in the text, such as in a quotation, a fence, a table
-#   or an HTML comment: refused. Nothing decides first which text counts, because each
-#   version that did also hid a line a reader sees (#1613's review). A disposition that
-#   has to mention such a line says so in other words;
-# - a record in other words (`record: x`, `recording it here`), a record clause past a
-#   route's first words (`fixed in abc1234; the rest recorded`), a route that starts on
-#   the next line or after an HTML tag, a finding not written as `<lens> F<n> …: accept`
-#   (#1516's were free-form bullets), and a thread reply opening `recorded:`: NOT seen;
+# - the same words anywhere else in the text, such as in a quotation, a fence or a
+#   table: refused. Nothing decides first which text counts, because each version that
+#   did also hid a line a reader sees (#1613's review). A disposition that has to
+#   mention such a line says so in other words;
+# - `<!--` anywhere in the text, with a record or without one: refused. A comment inside
+#   a typed line hides that line from the search, and a reader sees it whole;
+# - a record in other words (`record: x`, `recording it here`), a record clause past the
+#   route's first word (`fixed in abc1234; the rest recorded`), a route that starts on
+#   the next line or after an HTML tag or entity, a finding not written as
+#   `<lens> F<n> …: accept` (#1516's were free-form bullets), and a thread reply opening
+#   `recorded:`: NOT seen;
 # - a receipt recorded without `--disposition`, its lines in a comment posted by
 #   hand: NOT seen, because there is no text here to read;
 # - a line posted while the pull request was classed standard, which a later push
@@ -4378,6 +4381,14 @@ def check_record_route(review_class: object, disposition: str | None) -> None:
             f"take the record route: {_describe_review_class(review_class)}. Repair each one, "
             "or defer it by ticket and open its route with the ticket. A quoted line "
             "counts too, so describe one in other words "
+            "(fallback-review-panel.md, *LOW findings: delta review or ticket*)"
+        )
+    if "<!--" in disposition:
+        raise ValueError(
+            "the disposition holds `<!--`. An HTML comment can hide a recorded finding "
+            "from this check, and this pull request may not take the record route: "
+            f"{_describe_review_class(review_class)}. Name the marker in words, in a line "
+            "pasted from a lens too "
             "(fallback-review-panel.md, *LOW findings: delta review or ticket*)"
         )
 
@@ -4829,8 +4840,8 @@ def record_review(
     A ``fallback:delta`` receipt is refused, before the pull request is read,
     unless ``disposition`` carries each named lens's draw verdicts; see
     :func:`check_delta_verdicts` (#921). Any receipt is refused when ``disposition``
-    takes the record route for a finding and :func:`pr_review_class` does not class
-    the pull request standard; see :func:`check_record_route` (#1602).
+    takes the record route for a finding, or holds ``<!--``, and
+    :func:`pr_review_class` does not class the pull request standard; see :func:`check_record_route` (#1602).
 
     ``repair_pending`` records that the review's repair is committed but not yet
     pushed: the receipt is taken at the reviewed head, as a later delta needs, and

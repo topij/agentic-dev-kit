@@ -4,11 +4,13 @@ BREAKING: `pr_watch.py --record-review` exits 2, posts nothing and writes no rec
 its `--disposition` takes the record route for a finding (a typed line whose route opens
 `recorded` or `record route`) and the pull request's computed review class is not
 `standard`. The message names each finding. Repair the finding, or defer it by ticket and
-open its route with the ticket. The whole text is searched, so a quoted line, a fence and
-an HTML comment count too: describe an earlier round's line in other words. A pull request
-the engine cannot class counts as safety-critical, so a repository that declares no
-`review.safety_critical_paths` can no longer post a `recorded` line through
-`--record-review`: declare the list, or ticket.
+open its route with the ticket. The whole text is searched, so a quoted line and one in a
+fence count too: describe an earlier round's line in other words. On the same pull requests
+it also refuses a `--disposition` that holds `<!--`, with or without a record, because an
+HTML comment can hide one: name the marker in words. A pull request the engine cannot class
+counts as safety-critical, so in a repository that declares no
+`review.safety_critical_paths` both refusals apply to every pull request: declare the list,
+or ticket.
 
 CHANGED: `pr_watch.py` and `lib/systemize/normalize.py` import the new
 `lib/disposition_lines.py`. Copy it into your `lib/` when you take either file. Without it

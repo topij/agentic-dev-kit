@@ -13191,10 +13191,37 @@ def test_a_comment_marker_in_the_prose_does_not_hide_a_recorded_route(
 
 
 @pytest.mark.parametrize(
+    "disposition",
+    [
+        # A reader sees each of the first two as a whole record line; the search does not.
+        "adversarial F2 <!-- n -->LOW: accept — recorded: x",
+        "adversarial F2 LOW: accept — <!-- n -->recorded: x",
+        "No findings. The `<!--` handling was reviewed.",
+    ],
+)
+@pytest.mark.parametrize(
+    ("declared", "why"),
+    [([GATE_PATH], f"it changes {GATE_PATH}"), (None, "the PR could not be classed")],
+)
+def test_a_comment_marker_is_refused_on_a_pr_that_owes_two_lenses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    disposition: str, declared: list[str] | None, why: str,
+) -> None:
+    code, posts, state = _record_a_disposition(
+        _load_pr_watch(), monkeypatch, tmp_path, declared=declared, changed=GATE_PATH,
+        disposition=disposition,
+    )
+    assert code == 2 and posts == [] and "review_receipt" not in state
+    error = capsys.readouterr().err
+    assert "the disposition holds `<!--`" in error and why in error
+
+
+@pytest.mark.parametrize(
     ("changed", "disposition"),
     [
-        # The record route stays open to a standard pull request.
+        # The record route, and a comment marker, stay open to a standard pull request.
         ("docs/notes.md", _RECORD_LINE),
+        ("docs/notes.md", "No findings. The `<!--` handling was reviewed."),
         # A ticket and a repair pass on a safety-critical one.
         (GATE_PATH, "adversarial F2 LOW: accept — ticket #12: recorded on #11 before"),
         (GATE_PATH, "adversarial F2 LOW: accept — repaired by delta review"),

@@ -7,6 +7,7 @@ These cover what #1602 added on top: naming a finding, and telling a record rout
 from __future__ import annotations
 
 import itertools
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,7 @@ from systemize.normalize import unfenced  # noqa: E402
         "**recorded:** x",
         "`recorded`: x",
         "record-route: x",
+        "record  route: x",
         "_recorded_: x",
         "__recorded__: x",
         "**record** route: x",
@@ -49,7 +51,9 @@ def test_a_route_opening_with_the_record_words_is_a_record_route(route: str) -> 
     assert recorded_findings(f"adversarial F1 LOW: accept — {route}") == ["adversarial F1"]
 
 
-@pytest.mark.parametrize("separator", [" — ", " – ", " - ", ": ", " ", " ("])
+@pytest.mark.parametrize(
+    "separator", [" — ", " – ", " - ", ": ", " ", " (", ", ", "; ", " → ", ' — "', " — ~~", " —\u200b"]
+)
 def test_the_separator_before_the_route_does_not_hide_it(separator: str) -> None:
     assert recorded_findings(f"correctness F2 LOW: accept{separator}recorded: x") == ["correctness F2"]
 
@@ -72,6 +76,9 @@ def test_the_separator_before_the_route_does_not_hide_it(separator: str) -> None
         # The route starts on the next line, a documented limit.
         "adversarial F1 LOW: accept\nRecorded by the session.",
         "adversarial F1 LOW: accept\r\nRecorded by the session.",
+        # Markup with letters in it stands before the route, a documented limit.
+        "adversarial F1 LOW: accept — <b>recorded</b>: x",
+        "adversarial F1 LOW: accept — &nbsp;recorded: x",
         # A line that names no finding.
         "adversarial finding 1: accept — recorded: x",
     ],
@@ -126,20 +133,12 @@ def test_nothing_around_a_record_line_hides_it(prose: str) -> None:
     assert recorded_findings(prose.format(line=line)) == ["correctness F2"]
 
 
-@pytest.mark.parametrize("before", ["", "Reviewed the `<!--` marker handling.\n"])
 @pytest.mark.parametrize(
-    "comment", ["<!-- n -->", "<!-- a\nb -->", "<!-->", "<!--->", "<!-- a --> <!-- b -->"]
-)
-def test_a_comment_before_the_route_does_not_hide_it(before: str, comment: str) -> None:
-    line = f"correctness F2 LOW: accept — {comment}recorded: x -->"
-    assert recorded_findings(before + line) == ["correctness F2"]
-
-
-@pytest.mark.parametrize(
-    "text", ["a" * 60_000, "a F1 LOW: accept — " + "<!-- --> " * 6_000, "<!--" * 15_000]
+    "text",
+    ["a" * 60_000, "a F1 LOW: accept — " + "- " * 30_000, "a F1: accept <!-- " * 3_600, "a F1 " * 13_000],
 )
 def test_a_long_text_does_not_stall_the_search(text: str) -> None:
-    """A comment holds 65536 characters. The first two hung a draft of the pattern."""
+    """A comment holds 65536 characters. The first text hung a draft of the pattern."""
     probe = "import sys; from disposition_lines import recorded_findings as f; print(f(sys.stdin.read()))"
     lib = engine_dir(Path(__file__)) / "lib"
     done = subprocess.run([sys.executable, "-c", probe], input=text, cwd=lib, text=True,
@@ -147,22 +146,54 @@ def test_a_long_text_does_not_stall_the_search(text: str) -> None:
     assert done.stdout.strip() == "[]"
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**correctness F2 LOW:** accept — recorded: x",
+        "`correctness` F2 **LOW**: accept — recorded: x",
+        "correctness F2 LOW: accept — re**corded**: x",
+    ],
+)
+def test_emphasis_and_code_marks_inside_a_record_line_do_not_hide_it(line: str) -> None:
+    assert recorded_findings(line) == ["correctness F2"]
+
+
 def test_a_finding_recorded_twice_is_named_once() -> None:
     line = "correctness F2 LOW: accept — recorded: x"
     assert recorded_findings(f"{line} <!-- n -->\n{line}") == ["correctness F2"]
 
 
-def test_every_record_line_systemize_counts_is_refused() -> None:
-    """The backfill's reader judges fences and comments before it counts a line. Whatever
-    stands before a record line, a line that reader counts must be one the refusal sees."""
-    line = "correctness F2 LOW: accept — recorded: x"
-    pieces = ("<!--", "-->", "<!-->", "<!--->", "`", "```", "~~~", "\n", "\n> ", "> ", "- ",
-              "note ", "<!-- a -->", "adversarial F1 LOW: accept — ")
-    counted = 0
-    for size in range(4):
-        for before in itertools.product(pieces, repeat=size):
-            text = "".join(before) + line
-            if any(match["lens"] == "correctness" for match in LINE.finditer(unfenced(text))):
-                counted += 1
-                assert "correctness F2" in recorded_findings(text), text
-    assert counted > 100, "the pieces no longer produce lines that systemize counts"
+def _records_systemize_counts(text: str) -> list[str]:
+    """The findings whose line that reader counts, and whose route's first words are the
+    record words, judged by the words and not by the pattern under test."""
+    names = []
+    for match in LINE.finditer(unfenced(text)):
+        words = re.findall(r"[a-z0-9]+", match[0][match.end("stance") - match.start():].lower())
+        if match["stance"].lower() == "accept" and (
+            words[:1] == ["recorded"] or words[:2] == ["record", "route"]
+        ):
+            names.append(f"{match['lens']} F{match['n']}")
+    return names
+
+
+_PIECES = ("<!--", "-->", "<!-- a -->", "<!-->", "<!--->", "`", "**", "```", "~~~", "\n", "\n> ",
+           "> ", "- ", "note ", '"', "adversarial F1 LOW: accept — ")
+
+
+@pytest.mark.parametrize("route", ["recorded: x", "record route: x"])
+def test_a_record_systemize_counts_is_found_or_stands_beside_a_comment_marker(route: str) -> None:
+    """The backfill's reader judges fences and cuts comments out before it counts a line.
+    Whatever stands before a record line or inside it, a record that reader counts is one
+    the search finds, or the text holds the marker ``check_record_route`` refuses."""
+    line = f"correctness F2 LOW: accept — {route}"
+    lines = {line} | {line[:at] + piece + line[at:] for piece in _PIECES for at in range(len(line))}
+    counted = hidden = 0
+    for size in range(3):
+        for before in itertools.product(_PIECES, repeat=size):
+            for text in ("".join(before) + end for end in lines):
+                for name in _records_systemize_counts(text):
+                    counted += 1
+                    if name not in recorded_findings(text):
+                        hidden += 1
+                        assert "<!--" in text, text
+    assert counted and hidden, "the pieces no longer reach both halves of the rule"
