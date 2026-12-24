@@ -96,7 +96,7 @@
     },
     "docs/agentic-dev-kit/session-cleanup.md": {
       "role": "doctrine",
-      "sha256": "b21f6ffd4b8190c7d2d90167057e2ed870285d48dfdb9d7505f8547c0a78ff95"
+      "sha256": "95406b2b7b03d6895a0585733360a1482c3efae8c27d9bdbda98e8ee0f81b203"
     },
     "docs/agentic-dev-kit/skill-routing/cases.json": {
       "role": "repo-only",
@@ -761,7 +761,7 @@
     },
     "scripts/session_cleanup.py": {
       "role": "engine",
-      "sha256": "c7ad51749c22a50ab7f58ae45f0e6af9078c2d75a74bdfc9c085a31c3f3db1df"
+      "sha256": "a7ad28b7648fb985469687cd340eb7cb430f197c522f3ce2aed9784ce2a3d339"
     },
     "scripts/skill_routing_eval.py": {
       "role": "repo-only",
@@ -961,7 +961,7 @@
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",
-      "sha256": "2f3e8164bf62265744e1a4d022083b23a08f8df76b122cd1cbbf4885d7c35f56"
+      "sha256": "fadbcaa504644da57135b15a3ebc79dcf05457112d04365a4c8d1f14040dc7bd"
     },
     "scripts/tests/test_skill_routing_eval.py": {
       "role": "repo-only",

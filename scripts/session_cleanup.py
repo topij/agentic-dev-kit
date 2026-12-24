@@ -744,6 +744,20 @@ class Registry:
 
     def seal(self, record: dict, manifest: dict) -> dict:
         self.require_open(record)
+        # The inventory's apply deletes every recorded folder. A scratch folder can
+        # hold work a session means to keep, so it needs its own seal first. Sealing
+        # closes the inventory to new allocations, so none can appear after this.
+        # - scratch "allocated" with no seal, its path present or gone: refused.
+        # - scratch with its own seal, or already "removed": passes.
+        # - scratch "removing": passes; it was sealed before its removal began.
+        # - a review round: passes, as before; this seal speaks for it.
+        # - a hand-edited `scratch` that is truthy but not true: refused, as scratch.
+        unsealed = [r["receipt"]["path"] for r in record["rounds"]
+                    if r.get("scratch") and r["status"] == "allocated" and r.get("seal") is None]
+        if unsealed:
+            raise sweep.ConfigError("scratch folders have no seal of their own, and this inventory's apply "
+                                    "would delete them; retire each with seal, preview and apply --round, or "
+                                    "track the other paths in a new inventory: " + ", ".join(unsealed))
         record["seal"] = self.retain(record, manifest, record["rounds"], None)
         self.save(record)
         return record["seal"]

@@ -1235,22 +1235,79 @@ def test_scratch_allocation_needs_an_open_inventory_and_a_configured_root(sessio
     foreign.mkdir()
     with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
         registry.allocate_scratch(record, str(foreign))
-    receipt = allocate_scratch(registry, record)
-    registry.seal(record, {"evidence_complete": True, "retain": [], "discard": [
-        {"source": receipt["path"], "reason": "probe output, read"}]})
+    registry.seal(record, discard_only(root))
     with pytest.raises(cleanup.sweep.ConfigError, match="sealed"):
         allocate_scratch(registry, record)
     assert list(foreign.iterdir()) == []
-    # Forgotten scratch still retires with the inventory.
-    assert apply(registry, record)["complete"] and not Path(receipt["path"]).exists()
+
+
+def discard_only(path):
+    return {"evidence_complete": True, "retain": [],
+            "discard": [{"source": str(path), "reason": "results recorded on PR #1"}]}
+
+
+@pytest.mark.parametrize("vanished", [False, True])
+def test_inventory_seal_refuses_unsealed_scratch_and_deletes_nothing(session, vanished):
+    registry, record, root = session
+    task = task_tree(registry, root)
+    registry.track_worktree(record, task, "git")
+    receipt = allocate_scratch(registry, record)
+    draft = Path(receipt["path"]) / "draft.txt"
+    draft.write_text("exists nowhere else\n")
+    if vanished:
+        Path(receipt["path"]).rename(root / "aside")
+        draft = root / "aside" / "draft.txt"
+    stored = (registry.location(record["id"]) / "session.json").read_bytes()
+    with pytest.raises(cleanup.sweep.ConfigError, match="no seal of their own") as refused:
+        registry.seal(record, discard_only(task))
+    assert receipt["path"] in str(refused.value)
+    assert (registry.location(record["id"]) / "session.json").read_bytes() == stored
+    assert draft.read_text() == "exists nowhere else\n" and task.is_dir()
+    # The refusal leaves the inventory open, and the worktree can retire in another one.
+    other = registry.start()
+    registry.track_worktree(other, task, "git")
+    registry.seal(other, discard_only(task))
+    assert apply(registry, other)["complete"] and not task.exists() and draft.is_file()
+
+
+def test_inventory_seal_accepts_scratch_sealed_or_retired_on_its_own(session):
+    registry, record, root = session
+    retired, sealed = allocate_scratch(registry, record), allocate_scratch(registry, record)
+    review = allocate(registry, record)
+    for receipt in (retired, sealed):
+        discard_round(registry, record, receipt)
+    assert apply_round(registry, record, retired)["complete"]
+    registry.seal(record, discard_only(review["path"]))
+    assert apply(registry, record)["complete"]
+    assert not Path(sealed["path"]).exists() and not Path(review["path"]).exists()
+
+
+def test_scratch_reopens_a_complete_inventory(session):
+    registry, record, _ = session
+    first = allocate_scratch(registry, record)
+    discard_round(registry, record, first)
+    assert apply_round(registry, record, first)["complete"]
+    assert registry.load(record["id"])["complete"]
+    allocate_scratch(registry, record)
+    assert not registry.load(record["id"])["complete"]
+
+
+def test_scratch_refuses_a_configured_root_that_is_not_canonical(session):
+    registry, _, root = session
+    odd = root / "back\\slash"
+    odd.mkdir()
+    configured = with_roots(registry, [str(odd)])
+    with pytest.raises(cleanup.sweep.ConfigError, match="no symlink aliases"):
+        configured.allocate_scratch(configured.start(), str(odd))
+    assert list(odd.iterdir()) == []
 
 
 def test_cli_killed_scratch_removal_blocks_allocation_until_resumed(session):
     registry, record, root = session
     cli_root = cleanup.sweep.expand_root(registry.settings.roots[0], root=registry.repo)
     Path(cli_root).mkdir(parents=True)
-    # Real CLI processes throughout; only the open-file probe is replaced, and the
-    # process that applies is killed after its journal, mid removal.
+    # Real CLI processes with two stand-ins: the open-file probe, and in "kill" mode the
+    # removal itself, which unlinks the marker and kills its process after the journal.
     code = '''
 import os, signal, sys
 sys.path.insert(0, sys.argv[1])

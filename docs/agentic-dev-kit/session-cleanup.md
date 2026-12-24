@@ -212,7 +212,10 @@ If `apply --round` still stops partway, fix what its reason names and run it aga
 the same approval token. If it then answers `kept`, leave the folder, report it, and use
 a new inventory for further work.
 
-The inventory is not `complete` while a scratch folder remains.
+The inventory is not `complete` while a scratch folder remains. Sealing the whole
+inventory refuses while a scratch folder has no seal of its own, because that
+inventory's `apply` deletes every folder it records. To keep a folder and retire a
+worktree, track the worktree in a new inventory.
 
 ## Filesystem identity, and reconciling an inventory
 
