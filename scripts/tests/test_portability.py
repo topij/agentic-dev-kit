@@ -4263,8 +4263,9 @@ thing in the table above, by exact path, in each of these places:
 A path that remains has an owner only when the report names the open pull request,
 issue or workstream that still needs it, and what ends that need. "Just in case" is
 not an owner. A path the session may not delete, or the engine keeps, needs one too;
-for such a path also give the operator its size, the reason it was kept and the
-command that would remove it, none of which is an owner.
+for such a path also report its size and the reason it was kept, neither of which is an
+owner. Give the operator a command that removes it only after checking that it holds no
+work that exists nowhere else and that nothing depends on it.
 
 The wrap-up's outcome is `incomplete-resumable` when a path has no owner, and when part
 of the check could not be done, such as an inventory of this session that `list` calls
