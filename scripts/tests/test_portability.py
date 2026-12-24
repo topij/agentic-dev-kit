@@ -4021,8 +4021,8 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
                 "Say so, name what the handoff test found already recorded elsewhere, and create no commit or pull request.",
             ),
             "incomplete-resumable": (
-                "A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, pr-watch is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back.",
-                "Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, and a copy-pasteable safe resume step.",
+                "A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, pr-watch is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back; or a closing run found a path this session created that still exists without an owner.",
+                "Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, each path without an owner, and a copy-pasteable safe resume step.",
             ),
             "successful-operator-handoff": (
                 "The pull request carrying the repository artifacts is mergeable at an exact reviewed head, but the declared merge class or current authority requires an operator to act.",
@@ -4047,6 +4047,12 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
             in flattened
         )
         assert "do not call the wrap-up complete" in flattened
+        # A closing run names an owner for each thing the session left on disk.
+        assert "The handoff test a pull request gets before its review does not run this check" in flattened
+        assert "this session's own scratchpad, when its runtime gave it one" in flattened
+        assert "An inventory's `complete` flag does not answer this" in flattened
+        assert '"Just in case" is not an owner.' in flattened
+        assert "Never look for leftovers of other sessions here, and never delete one." in flattened
         assert "Before editing `<handoff>`, classify" in flattened
         assert "A changed status doc is a repository artifact" in flattened
         assert "name it in validation and staging" in flattened
@@ -4180,6 +4186,13 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
                 "changed-artifact-not-terminal",
                 (
                     "A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge.",
+                    "incomplete-resumable",
+                ),
+            ),
+            (
+                "created-path-without-owner",
+                (
+                    "A closing run found a path this session created that still exists without an owner.",
                     "incomplete-resumable",
                 ),
             ),
@@ -4640,6 +4653,13 @@ def test_bookend_integration_semantic_mutations_are_rejected() -> None:
         ("wrap-up", wrap, wrap.replace(
             "`changed-artifact-not-terminal` | A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge. | `incomplete-resumable`",
             "`changed-artifact-not-terminal` | A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge. | `degraded-success`", 1
+        )),
+        ("wrap-up", wrap, wrap.replace(
+            "still exists without an owner. | `incomplete-resumable`",
+            "still exists without an owner. | `successful-completion`", 1
+        )),
+        ("wrap-up", wrap, wrap.replace(
+            '"Just in case" is\nnot an owner.', '"Just in case" is an owner.', 1
         )),
         ("wrap-up", wrap, wrap.replace(
             "If read-back verifies the merge landed, continue toward `successful-completion`",

@@ -79,7 +79,10 @@ age sweep (`sweep_scratch.py --apply --older-than`), which reaches entries other
 sessions created; present those for operator approval as before.
 
 **Report what is left.** The wrap-up names the paths this session removed and every
-path it created but kept, with the reason.
+path it created but kept, with the reason. A closing wrap-up also looks in the
+session's own scratchpad, and is not complete while a path of the kinds above remains
+without an owner ([`wrap-up.md`](workflows/wrap-up.md), *Durable artifacts,
+resumability, and completion*).
 
 ## Record ownership before work starts
 

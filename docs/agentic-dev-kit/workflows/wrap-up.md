@@ -149,6 +149,27 @@ session recorded, never a guess from name or age. Without a standing grant in th
 repository's `AGENTS.md`, present those paths for operator approval. List what was
 removed and every created path that was kept, with its reason.
 
+**A closing run then checks that nothing the session created is left without an
+owner.** The handoff test a pull request gets before its review does not run this
+check: that pull request's worktree is still in use. Look for the kinds of thing
+listed under *Clean up what this session created*, by exact path, in three places:
+
+- the inventories this session started, in `<engine-dir>/session_cleanup.py list`,
+  when `scratch.session_registry` is configured: each round, scratch folder or
+  worktree they record that still exists on disk. An inventory's `complete` flag does
+  not answer this, and one `list` calls unavailable is a gap to report, not a pass;
+- this session's own scratchpad, when its runtime gave it one:
+  `find <scratchpad> -mindepth 1 -maxdepth 1 -exec du -sk {} +`. The scratch report
+  covers it only if a configured root does;
+- every other path the session recorded when it created it.
+
+A path that remains has an owner only when the report names the open pull request,
+issue or workstream that still needs it, and what ends that need. "Just in case" is
+not an owner. When the session may not delete a path, or the engine keeps it, the path
+still needs an owner: give the operator its size, the reason and the command that
+would remove it. A path without an owner makes the outcome `incomplete-resumable`.
+Never look for leftovers of other sessions here, and never delete one.
+
 Then run the read-only scratch report and include available disk space, stale
 entries and protected leftovers with their paths and reasons. It covers the
 configured `scratch.roots` alone, not scratch the client keeps elsewhere. Stamp
@@ -189,7 +210,7 @@ summary; read the destination first.
 | `hard-stop` | A required capability fails, record validation fails, an operator-owned edit overlaps, or shared/runtime policy conflicts. | Preserve existing and newly authored record data, name the failed capability, and provide the next safe resume step. |
 | `degraded-success` | A triggered tracker route or an in-scope existing project-status integration is unavailable, and every changed repository artifact reached its authoritative terminal state. | Park the full finding in `<friction-log>` or preserve the existing status artifact, then complete the repository path while reporting the degraded capability. |
 | `successful-noop` | The session produced no change to any repository artifact, no friction artifact is owed, and no tracker write occurred — including a session whose handoff test found nothing to hand over. | Say so, name what the handoff test found already recorded elsewhere, and create no commit or pull request. |
-| `incomplete-resumable` | A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, `pr-watch` is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back. | Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, and a copy-pasteable safe resume step. |
+| `incomplete-resumable` | A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, `pr-watch` is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back; or a closing run found a path this session created that still exists without an owner. | Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, each path without an owner, and a copy-pasteable safe resume step. |
 | `successful-operator-handoff` | The pull request carrying the repository artifacts is mergeable at an exact reviewed head, but the declared merge class or current authority requires an operator to act. | Leave the pull request unmerged; report its URL, exact head, merge class or authority gap, durable record paths, and the command or operator action that safely resumes it. |
 | `successful-completion` | Every required and triggered conditional capability completed, each external identifier was read back or returned authoritatively, and any merge was authorized by the declared class plus the current request. | Report the durable record paths, verified merged pull request when one was required, actual tracker identifiers when approved, and a next-session starter for each workstream it updated, or an explicit no-follow-up result. |
 
@@ -204,6 +225,7 @@ failure makes the overall outcome `incomplete-resumable`.
 |---|---|---|
 | `required-or-safety-failure` | A required capability or repository-safety validation failed, or shared/runtime policy conflicts. | `hard-stop` |
 | `changed-artifact-not-terminal` | A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge. | `incomplete-resumable` |
+| `created-path-without-owner` | A closing run found a path this session created that still exists without an owner. | `incomplete-resumable` |
 | `mergeable-head-needs-operator` | The exact head is mergeable but current merge authority requires operator action. | `successful-operator-handoff` |
 | `degraded-integration-repository-terminal` | A triggered optional or approval-gated integration degraded, and the repository artifact path is authoritatively complete. | `degraded-success` |
 | `no-artifact-change` | No repository artifact changed, no friction artifact is owed, and no tracker write occurred. | `successful-noop` |
