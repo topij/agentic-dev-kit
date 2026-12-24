@@ -1194,7 +1194,18 @@ def test_scratch_retires_alone_with_its_clones_and_nothing_else(session):
     assert apply_round(registry, record, receipt)["complete"]
     assert not folder.exists()
     assert neighbour.is_dir() and Path(review["path"]).is_dir()
+
+
+def test_unretired_scratch_alone_keeps_the_inventory_incomplete(session):
+    registry, record, _ = session
+    scratch = allocate_scratch(registry, record)
+    review = allocate(registry, record)
+    discard_round(registry, record, review)
+    assert apply_round(registry, record, review)["complete"]
     assert not registry.load(record["id"])["complete"]
+    discard_round(registry, record, scratch)
+    assert apply_round(registry, record, scratch)["complete"]
+    assert registry.load(record["id"])["complete"]
 
 
 def test_scratch_holding_a_live_worktrees_repository_is_kept(session):
@@ -3289,6 +3300,9 @@ def test_widened_session_refuses_a_round_in_the_added_root(session):
     target = cleanup.sweep.expand_root(widened.settings.roots[1], root=widened.repo)
     with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
         widened.allocate(current, target, head(widened))
+    # The sweeper's own root check passes here: the added root is configured.
+    with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+        widened.allocate_scratch(current, target)
     assert not widened.load(record["id"])["rounds"]
     assert not any(Path(target).iterdir())
     recorded = cleanup.sweep.expand_root(widened.settings.roots[0], root=widened.repo)

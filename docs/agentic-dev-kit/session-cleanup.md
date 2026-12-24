@@ -30,7 +30,7 @@ or inside the repository. `sweep_scratch.py` can then still see whatever is miss
 |---|---|---|
 | A review round | its receipt or findings are recorded on the PR | the round retirement in `fallback-review-panel.md`, or the registry lifecycle below |
 | A lens or verifier worktree | its findings are dispositioned on the PR | `git worktree remove <path>` without `--force`, after checking its status and that its `HEAD` is reachable from a local branch or tag (a remote-tracking ref can be pruned) |
-| A scratch folder from `allocate-scratch`, with everything in it | nothing in it is needed, and no commit in it exists nowhere else | retire it alone, as *Allocate a folder for scratch* below shows |
+| A scratch folder from `allocate-scratch`, with everything in it | nothing in it is needed, and no work in a clone (commits, changed or untracked files, stashes) exists only there | retire it alone, as *Allocate a folder for scratch* below shows |
 | A throwaway clone, extracted archive, eval output or build tree | its result has been read and anything worth keeping copied out | delete that exact recorded path |
 | A killed or abandoned test run's basetemp | the run it belonged to is over | delete that exact recorded path |
 | A parallel lane this session launched and recorded | its PR merged and its PR body carries the lane's handoff | `<engine-dir>/dev_session.sh rm <scope>`, which owns the lane's sandbox removal; never delete a lane's `state/` sandbox by hand |
@@ -109,31 +109,6 @@ An interrupted round retirement refuses the next allocation whatever the reason:
 resume it first. `list` discovers every inventory through the repository's shared
 metadata.
 
-### Allocate a folder for scratch
-
-Clones, probe trees, extracted archives, logs and test output go in a folder the
-engine makes and records, so the session can delete them itself without a raw
-recursive delete. Allocate one before the first bulky file:
-
-```sh
-uv run <engine-dir>/session_cleanup.py allocate-scratch <session> --root <expanded-root>
-```
-
-Use the returned `path`, and set `TMPDIR` to a directory inside it for a test run.
-The folder is always new; the engine records no existing path as scratch. Allocate
-one folder for each piece of work, so that each can go as soon as its work is done. A
-scratch folder neither waits for an unretired review round nor blocks the next
-`allocate`. Its name starts with `review-` because it uses the same receipt, but the
-receipt's `head` is the null commit id, so the review tools refuse it as a review
-round.
-
-Retire it with `seal`, `preview` and `apply --round <receipt-id>`, exactly as in
-*Retire each round before the next* below, with the receipt's `id` and a manifest whose
-`discard` entry names the folder and says where its results went. Every check there
-applies, and a folder that something outside it depends on is `kept`. The engine does
-not look for unpushed commits in a clone inside the folder: check that before sealing.
-The inventory is not `complete` while a scratch folder remains.
-
 The registry lives at `<git-common-dir>/devkit/<scratch.session_registry>/`.
 It binds the common directory identity, allocation identities, original root
 namespace, reviewed head and cleanup policy. Its paths survive task-checkout
@@ -195,6 +170,47 @@ fetch refspec maps into `refs/heads` or `refs/tags` (a mirror refspec, or
 Checkout-local refs such as bisect/worktree/rewritten refs disappear on removal
 and cannot establish retention. Other custom ref namespaces are conservatively
 insufficient too. Codex's native archive preserves its commit snapshot instead.
+
+### Allocate a folder for scratch
+
+Clones, probe trees, extracted archives, logs and test output go in a folder the
+engine makes and records, so the session can delete them itself without a raw
+recursive delete. Allocate one before the first bulky file:
+
+```sh
+uv run <engine-dir>/session_cleanup.py allocate-scratch <session> --root <expanded-root>
+```
+
+Use the returned `path`. For a test run, set `TMPDIR` to a directory inside it on that
+command only, not with `export`: a `preview` or `apply` that inherits it opens its own
+temporary file in the folder and reports itself as an active user.
+
+The folder is always new; the engine records no existing path as scratch. Allocate
+one folder for each piece of work, so that each can go as soon as its work is done. A
+scratch folder does not wait for an unretired review round, and does not count as one
+in the next `allocate`. The folder's name starts with `review-` because it uses
+the same receipt, but the receipt's `head` is the null commit id, so `panel_prompt.py`
+refuses a lens tree placed in it.
+
+Retire it with `seal`, `preview` and `apply --round <receipt-id>`, exactly as in
+*Retire each round before the next* below, with the receipt's `id` and a manifest whose
+`discard` entry names the folder and says where its results went. Every check there
+applies, with the same limits. The engine keeps a folder for the Git dependencies it can
+see, such as a worktree outside the folder that belongs to a clone inside it. It does
+not see a repository outside `scratch.worktree_repos` that borrows objects from a clone
+in the folder (`git clone --shared`) or uses one as its remote, a symlink into the
+folder, or work that exists only in a clone: unpushed commits, uncommitted or untracked
+files, stashes. Check for those before sealing.
+
+**A removal that stops partway blocks the inventory.** A read-only subfolder, which a
+killed test run can leave, stops the delete after it has started. `apply --round` then
+answers `kept` with `Permission denied` and the path, and the entry stays `removing`:
+`allocate`, `allocate-scratch`, `track-process` and `retire-evidence` all refuse. This
+holds for review rounds too. Make that subfolder writable (`chmod u+w <path>`, only
+inside the recorded folder), then run the same `apply --round` again with the same
+approval token.
+
+The inventory is not `complete` while a scratch folder remains.
 
 ## Filesystem identity, and reconciling an inventory
 
