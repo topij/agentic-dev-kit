@@ -1151,7 +1151,7 @@ def allocate_scratch(registry, record):
     return registry.allocate_scratch(record, root)
 
 
-def test_scratch_neither_blocks_nor_waits_for_a_review_round(session):
+def test_unretired_scratch_and_review_rounds_do_not_hold_each_other_up(session):
     registry, record, _ = session
     first = allocate_scratch(registry, record)
     second = allocate_scratch(registry, record)
@@ -1272,7 +1272,7 @@ raise SystemExit(c.main(sys.argv[3:]))
     allocated = cli("allocate-scratch", record["id"], "--root", cli_root)
     assert allocated.returncode == 0, allocated.stderr
     receipt = json.loads(allocated.stdout)
-    assert receipt["head"] == cleanup.NO_HEAD
+    assert receipt["head"] == "0" * 40  # the value the changelog promises
     (Path(receipt["path"]) / "log").write_text("output\n")
     manifest = root / "scratch-manifest.json"
     manifest.write_text(json.dumps({"evidence_complete": True, "retain": [], "discard": [

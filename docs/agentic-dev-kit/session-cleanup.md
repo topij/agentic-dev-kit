@@ -194,21 +194,23 @@ refuses a lens tree placed in it.
 
 Retire it with `seal`, `preview` and `apply --round <receipt-id>`, exactly as in
 *Retire each round before the next* below, with the receipt's `id` and a manifest whose
-`discard` entry names the folder and says where its results went. Every check there
-applies, with the same limits. The engine keeps a folder for the Git dependencies it can
-see, such as a worktree outside the folder that belongs to a clone inside it. It does
-not see a repository outside `scratch.worktree_repos` that borrows objects from a clone
-in the folder (`git clone --shared`) or uses one as its remote, a symlink into the
-folder, or work that exists only in a clone: unpushed commits, uncommitted or untracked
-files, stashes. Check for those before sealing.
+`discard` entry names the folder and says where its results went. Two things to do
+yourself before sealing:
 
-**A removal that stops partway blocks the inventory.** A read-only subfolder, which a
-killed test run can leave, stops the delete after it has started. `apply --round` then
-answers `kept` with `Permission denied` and the path, and the entry stays `removing`:
-`allocate`, `allocate-scratch`, `track-process` and `retire-evidence` all refuse. This
-holds for review rounds too. Make that subfolder writable (`chmod u+w <path>`, only
-inside the recorded folder), then run the same `apply --round` again with the same
-approval token.
+- **Check what the engine does not.** Its dependency check is partial, and it does not
+  look for unsaved work. Confirm that nothing outside the folder uses a repository in it,
+  and that no commit, stash, or changed or untracked file exists only there.
+- **Make every directory in it writable.** Killed test runs can leave read-only ones.
+  A delete that stops on one has already started, and it can end in a state that the
+  same `apply --round` cannot finish. The inventory then refuses new allocations.
+
+```sh
+find <path> -type d ! -perm -700 -exec chmod u+rwx {} \;
+```
+
+If `apply --round` still stops partway, fix what its reason names and run it again with
+the same approval token. If it then answers `kept`, leave the folder, report it, and use
+a new inventory for further work.
 
 The inventory is not `complete` while a scratch folder remains.
 
