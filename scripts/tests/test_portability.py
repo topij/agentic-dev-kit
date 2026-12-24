@@ -4047,12 +4047,10 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
             in flattened
         )
         assert "do not call the wrap-up complete" in flattened
-        # A closing run names an owner for each thing the session left on disk.
-        assert "The handoff test a pull request gets before its review does not run this check" in flattened
-        assert "this session's own scratchpad, when its runtime gave it one" in flattened
-        assert "An inventory's `complete` flag does not answer this" in flattened
-        assert '"Just in case" is not an owner.' in flattened
-        assert "Never look for leftovers of other sessions here, and never delete one." in flattened
+        assert (
+            "A closing run then follows *Name an owner for what is left* there, "
+            "and reports its result."
+        ) in flattened
         assert "Before editing `<handoff>`, classify" in flattened
         assert "A changed status doc is a repository artifact" in flattened
         assert "name it in validation and staging" in flattened
@@ -4232,6 +4230,26 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
             "the declared class and current request authorize it"
         ) in flattened
         _assert_wrap_up_ticket_metadata_declaration(workflow)
+
+
+def test_a_closing_wrap_up_names_an_owner_for_each_thing_left_on_disk() -> None:
+    # The text is the whole mechanism: no engine enforces it.
+    text = (REPO_ROOT / "docs/agentic-dev-kit/session-cleanup.md").read_text(encoding="utf-8")
+    _, heading, rest = text.partition("\n## Name an owner for what is left\n")
+    assert heading, "wrap-up.md sends a closing run to this section by name"
+    section = " ".join(rest.split("\n## ", 1)[0].split())
+    for clause in (
+        "The handoff test a pull request gets before its review does not run this check",
+        "the inventories this session started",
+        "An inventory's `complete` flag does not answer this, and one `list` calls "
+        "unavailable is a gap to report, not a pass",
+        "this session's own scratchpad, when its runtime gave it one",
+        "every other path the session recorded when it created it",
+        "names the open pull request, issue or workstream that still needs it, and what ends that need",
+        "A path without an owner makes the wrap-up's outcome `incomplete-resumable`",
+        "Never look for leftovers of other sessions here, and never delete one",
+    ):
+        assert clause in section, clause
 
 
 def _assert_wrap_up_ticket_metadata_declaration(workflow: str) -> None:
@@ -4658,9 +4676,7 @@ def test_bookend_integration_semantic_mutations_are_rejected() -> None:
             "still exists without an owner. | `incomplete-resumable`",
             "still exists without an owner. | `successful-completion`", 1
         )),
-        ("wrap-up", wrap, wrap.replace(
-            '"Just in case" is\nnot an owner.', '"Just in case" is an owner.', 1
-        )),
+        ("wrap-up", wrap, wrap.replace("Name an owner for what is left", "Clean up", 1)),
         ("wrap-up", wrap, wrap.replace(
             "If read-back verifies the merge landed, continue toward `successful-completion`",
             "If read-back verifies the merge landed, report `incomplete-resumable`", 1

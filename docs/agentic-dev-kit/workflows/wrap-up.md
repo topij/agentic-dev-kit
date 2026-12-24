@@ -144,31 +144,9 @@ park route.
 
 Before the final handoff, finish deleting what this session created and no longer
 needs, under *Clean up what this session created* in
-[`session-cleanup.md`](../session-cleanup.md): ownership is the exact paths the
-session recorded, never a guess from name or age. Without a standing grant in the
-repository's `AGENTS.md`, present those paths for operator approval. List what was
-removed and every created path that was kept, with its reason.
-
-**A closing run then checks that nothing the session created is left without an
-owner.** The handoff test a pull request gets before its review does not run this
-check: that pull request's worktree is still in use. Look for the kinds of thing
-listed under *Clean up what this session created*, by exact path, in three places:
-
-- the inventories this session started, in `<engine-dir>/session_cleanup.py list`,
-  when `scratch.session_registry` is configured: each round, scratch folder or
-  worktree they record that still exists on disk. An inventory's `complete` flag does
-  not answer this, and one `list` calls unavailable is a gap to report, not a pass;
-- this session's own scratchpad, when its runtime gave it one:
-  `find <scratchpad> -mindepth 1 -maxdepth 1 -exec du -sk {} +`. The scratch report
-  covers it only if a configured root does;
-- every other path the session recorded when it created it.
-
-A path that remains has an owner only when the report names the open pull request,
-issue or workstream that still needs it, and what ends that need. "Just in case" is
-not an owner. When the session may not delete a path, or the engine keeps it, the path
-still needs an owner: give the operator its size, the reason and the command that
-would remove it. A path without an owner makes the outcome `incomplete-resumable`.
-Never look for leftovers of other sessions here, and never delete one.
+[`session-cleanup.md`](../session-cleanup.md). Without a standing grant in the
+repository's `AGENTS.md`, present those paths for operator approval. A closing run
+then follows *Name an owner for what is left* there, and reports its result.
 
 Then run the read-only scratch report and include available disk space, stale
 entries and protected leftovers with their paths and reasons. It covers the

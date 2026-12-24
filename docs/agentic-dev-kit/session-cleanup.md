@@ -79,10 +79,31 @@ age sweep (`sweep_scratch.py --apply --older-than`), which reaches entries other
 sessions created; present those for operator approval as before.
 
 **Report what is left.** The wrap-up names the paths this session removed and every
-path it created but kept, with the reason. A closing wrap-up also looks in the
-session's own scratchpad, and is not complete while a path of the kinds above remains
-without an owner ([`wrap-up.md`](workflows/wrap-up.md), *Durable artifacts,
-resumability, and completion*).
+path it created but kept, with the reason.
+
+## Name an owner for what is left
+
+A closing wrap-up is not complete while something the session created is still on
+disk without an owner. The handoff test a pull request gets before its review does not
+run this check: that pull request's worktree is still in use. Look for the kinds of
+thing in the table above, by exact path, in three places:
+
+- the inventories this session started, in `<engine-dir>/session_cleanup.py list`,
+  when `scratch.session_registry` is configured: each round, scratch folder or
+  worktree they record that still exists on disk. An inventory's `complete` flag does
+  not answer this, and one `list` calls unavailable is a gap to report, not a pass;
+- this session's own scratchpad, when its runtime gave it one:
+  `find <scratchpad> -mindepth 1 -maxdepth 1 -exec du -sk {} +`. The scratch report
+  covers it only if a configured root does;
+- every other path the session recorded when it created it.
+
+A path that remains has an owner only when the report names the open pull request,
+issue or workstream that still needs it, and what ends that need. "Just in case" is
+not an owner. When the session may not delete a path, or the engine keeps it, the path
+still needs an owner: give the operator its size, the reason and the command that
+would remove it. A path without an owner makes the wrap-up's outcome
+`incomplete-resumable`. Never look for leftovers of other sessions here, and never
+delete one.
 
 ## Record ownership before work starts
 
