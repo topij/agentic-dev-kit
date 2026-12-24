@@ -917,7 +917,7 @@
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
-      "sha256": "1391ef6b98dd3deef18e13c6d0198ae999e5afaa7bdcde1ae811a93b8ad8ea33"
+      "sha256": "2197ba6a08016c7d12da72179839bc0c633e6d23ba8ae2ed452e71283857b62a"
     },
     "scripts/tests/test_pr_followup_hook.py": {
       "role": "test",

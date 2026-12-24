@@ -4232,7 +4232,9 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
         _assert_wrap_up_ticket_metadata_declaration(workflow)
 
 
+@pytest.mark.kit_repo_only("docs/agentic-dev-kit/session-cleanup.md")
 def test_a_closing_wrap_up_names_an_owner_for_each_thing_left_on_disk() -> None:
+    require_kit_source()
     # The text is the whole mechanism: no engine enforces it.
     text = (REPO_ROOT / "docs/agentic-dev-kit/session-cleanup.md").read_text(encoding="utf-8")
     _, heading, rest = text.partition("\n## Name an owner for what is left\n")
