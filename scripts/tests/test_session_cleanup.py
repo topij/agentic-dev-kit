@@ -1145,6 +1145,144 @@ def test_cli_round_lifecycle(session):
     assert cli("allocate", record["id"], "--root", receipt["root"], "--head", receipt["head"]).returncode == 0
 
 
+def allocate_scratch(registry, record):
+    root = cleanup.sweep.expand_root(registry.settings.roots[0], root=registry.repo)
+    Path(root).mkdir(parents=True, exist_ok=True)
+    return registry.allocate_scratch(record, root)
+
+
+def test_scratch_neither_blocks_nor_waits_for_a_review_round(session):
+    registry, record, _ = session
+    first = allocate_scratch(registry, record)
+    second = allocate_scratch(registry, record)
+    review = allocate(registry, record)  # no keep reason: scratch is not an earlier round
+    third = allocate_scratch(registry, record)
+    # A review round beside scratch still blocks the next review round, and only it is named.
+    with pytest.raises(cleanup.sweep.ConfigError, match="not retired") as refused:
+        allocate(registry, record)
+    assert review["id"] in str(refused.value)
+    assert not any(item["id"] in str(refused.value) for item in (first, second, third))
+    allocate(registry, record, keep_previous="compared with the next round")
+    entries = {r["receipt"]["id"]: r for r in registry.load(record["id"])["rounds"]}
+    assert entries[review["id"]]["kept"] == "compared with the next round"
+    assert "scratch" not in entries[review["id"]]
+    for item in (first, second, third):
+        assert entries[item["id"]]["scratch"] is True and "kept" not in entries[item["id"]]
+
+
+@pytest.mark.parametrize("value", [None, False, 1, "true"])
+def test_only_an_exact_scratch_mark_is_exempt_from_the_earlier_round_check(session, value):
+    registry, record, _ = session
+    allocate_scratch(registry, record)
+    record["rounds"][0]["scratch"] = value
+    with pytest.raises(cleanup.sweep.ConfigError, match="not retired"):
+        allocate(registry, record)
+
+
+def test_scratch_retires_alone_with_its_clones_and_nothing_else(session):
+    registry, record, _ = session
+    receipt = allocate_scratch(registry, record)
+    review = allocate(registry, record)
+    folder = Path(receipt["path"])
+    neighbour = folder.parent / "unrecorded"
+    neighbour.mkdir()
+    cleanup.git(registry.repo, "clone", "-q", str(registry.repo), str(folder / "clone"))
+    cleanup.git(registry.repo, "clone", "-q", "--bare", str(registry.repo), str(folder / "bare.git"))
+    with pytest.raises(cleanup.sweep.ConfigError, match="seal"):
+        registry.preview_round(record, receipt["id"])
+    discard_round(registry, record, receipt)
+    assert apply_round(registry, record, receipt)["complete"]
+    assert not folder.exists()
+    assert neighbour.is_dir() and Path(review["path"]).is_dir()
+    assert not registry.load(record["id"])["complete"]
+
+
+def test_scratch_holding_a_live_worktrees_repository_is_kept(session):
+    registry, record, root = session
+    receipt = allocate_scratch(registry, record)
+    clone = Path(receipt["path"]) / "clone"
+    cleanup.git(registry.repo, "clone", "-q", str(registry.repo), str(clone))
+    cleanup.git(clone, "worktree", "add", "-q", "--detach", str(root / "outside"), "HEAD")
+    discard_round(registry, record, receipt)
+    result = apply_round(registry, record, receipt)
+    assert not result["complete"] and result["paths"][0]["action"] == "kept"
+    assert clone.is_dir()
+
+
+def test_scratch_is_refused_as_a_review_round(session):
+    registry, record, _ = session
+    receipt = allocate_scratch(registry, record)
+    head = cleanup.git(registry.repo, "rev-parse", "HEAD")
+    with pytest.raises(cleanup.sweep.ConfigError, match="another reviewed head"):
+        cleanup.sweep.require_review_scratch(str(Path(receipt["path"]) / "lens"), head,
+                                             registry.settings, registry.repo)
+
+
+def test_scratch_allocation_needs_an_open_inventory_and_a_configured_root(session):
+    registry, record, root = session
+    foreign = root / "foreign"
+    foreign.mkdir()
+    with pytest.raises(cleanup.sweep.ConfigError, match="recorded scratch.roots"):
+        registry.allocate_scratch(record, str(foreign))
+    receipt = allocate_scratch(registry, record)
+    registry.seal(record, {"evidence_complete": True, "retain": [], "discard": [
+        {"source": receipt["path"], "reason": "probe output, read"}]})
+    with pytest.raises(cleanup.sweep.ConfigError, match="sealed"):
+        allocate_scratch(registry, record)
+    assert list(foreign.iterdir()) == []
+    # Forgotten scratch still retires with the inventory.
+    assert apply(registry, record)["complete"] and not Path(receipt["path"]).exists()
+
+
+def test_cli_killed_scratch_removal_blocks_allocation_until_resumed(session):
+    registry, record, root = session
+    cli_root = cleanup.sweep.expand_root(registry.settings.roots[0], root=registry.repo)
+    Path(cli_root).mkdir(parents=True)
+    # Real CLI processes throughout; only the open-file probe is replaced, and the
+    # process that applies is killed after its journal, mid removal.
+    code = '''
+import os, signal, sys
+sys.path.insert(0, sys.argv[1])
+import session_cleanup as c
+c.active_users = lambda paths, pids: []
+def interrupted(path, root, identity):
+    os.unlink(os.path.join(path, c.sweep.ROUND_MARKER))
+    os.kill(os.getpid(), signal.SIGKILL)
+if sys.argv[2] == "kill":
+    c.sweep.remove_entry = interrupted
+raise SystemExit(c.main(sys.argv[3:]))
+'''
+
+    def cli(*args, mode="run"):
+        return subprocess.run([sys.executable, "-c", code, str(Path(cleanup.__file__).parent), mode,
+            "--config", str(registry.repo / "cleanup.yaml"), *args], cwd=registry.repo,
+            capture_output=True, text=True, timeout=30)
+
+    allocated = cli("allocate-scratch", record["id"], "--root", cli_root)
+    assert allocated.returncode == 0, allocated.stderr
+    receipt = json.loads(allocated.stdout)
+    assert receipt["head"] == cleanup.NO_HEAD
+    (Path(receipt["path"]) / "log").write_text("output\n")
+    manifest = root / "scratch-manifest.json"
+    manifest.write_text(json.dumps({"evidence_complete": True, "retain": [], "discard": [
+        {"source": receipt["path"], "reason": "probe output, read"}]}))
+    scope = ("--round", receipt["id"])
+    assert cli("seal", record["id"], str(manifest), *scope).returncode == 0
+    token = json.loads(cli("preview", record["id"], *scope).stdout)["approval_token"]
+    approve = ("apply", record["id"], *scope, "--approve", token, "--processes-finished")
+    assert cli(*approve, mode="kill").returncode == -signal.SIGKILL
+    assert registry.load(record["id"])["rounds"][0]["status"] == "removing"
+    head = cleanup.git(registry.repo, "rev-parse", "HEAD")
+    for refused in (cli("allocate-scratch", record["id"], "--root", cli_root),
+                    cli("allocate", record["id"], "--root", cli_root, "--head", head,
+                        "--keep-previous", "any reason")):
+        assert refused.returncode == 2 and "interrupted" in refused.stderr
+    resumed = cli(*approve)
+    assert resumed.returncode == 0, resumed.stderr
+    assert not Path(receipt["path"]).exists()
+    assert cli("allocate-scratch", record["id"], "--root", cli_root).returncode == 0
+
+
 def test_kept_round_does_not_block_once_later_rounds_retire(session):
     registry, record, _ = session
     first = allocate(registry, record)

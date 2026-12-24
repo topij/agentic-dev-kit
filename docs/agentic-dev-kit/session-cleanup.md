@@ -18,10 +18,11 @@ can remove them safely.
 session created it and recorded its exact absolute path at creation: an allocation
 receipt, a registry inventory, a worktree it added, or a path it noted when it ran
 `mktemp`, `git clone` or an extract. A name, an age, a location or a similar-looking
-sibling is not ownership. Create ad-hoc scratch under an expanded `scratch.roots`
-entry (the runtime's own scratchpad only when a root covers it), never directly under
-the system temp directory or inside the repository, so `sweep_scratch.py` can still
-see whatever is missed.
+sibling is not ownership. Create ad-hoc scratch in a folder from `allocate-scratch`
+(*Allocate a folder for scratch* below) when `scratch.session_registry` is configured,
+and otherwise under an expanded `scratch.roots` entry (the runtime's own scratchpad
+only when a root covers it). Never create it directly under the system temp directory
+or inside the repository. `sweep_scratch.py` can then still see whatever is missed.
 
 **Clean up at each point where a thing stops being needed**, not only at the end:
 
@@ -29,6 +30,7 @@ see whatever is missed.
 |---|---|---|
 | A review round | its receipt or findings are recorded on the PR | the round retirement in `fallback-review-panel.md`, or the registry lifecycle below |
 | A lens or verifier worktree | its findings are dispositioned on the PR | `git worktree remove <path>` without `--force`, after checking its status and that its `HEAD` is reachable from a local branch or tag (a remote-tracking ref can be pruned) |
+| A scratch folder from `allocate-scratch`, with everything in it | nothing in it is needed, and no commit in it exists nowhere else | retire it alone, as *Allocate a folder for scratch* below shows |
 | A throwaway clone, extracted archive, eval output or build tree | its result has been read and anything worth keeping copied out | delete that exact recorded path |
 | A killed or abandoned test run's basetemp | the run it belonged to is over | delete that exact recorded path |
 | A parallel lane this session launched and recorded | its PR merged and its PR body carries the lane's handoff | `<engine-dir>/dev_session.sh rm <scope>`, which owns the lane's sandbox removal; never delete a lane's `state/` sandbox by hand |
@@ -106,6 +108,31 @@ uv run <engine-dir>/session_cleanup.py allocate <session> --root <expanded-root>
 An interrupted round retirement refuses the next allocation whatever the reason:
 resume it first. `list` discovers every inventory through the repository's shared
 metadata.
+
+### Allocate a folder for scratch
+
+Clones, probe trees, extracted archives, logs and test output go in a folder the
+engine makes and records, so the session can delete them itself without a raw
+recursive delete. Allocate one before the first bulky file:
+
+```sh
+uv run <engine-dir>/session_cleanup.py allocate-scratch <session> --root <expanded-root>
+```
+
+Use the returned `path`, and set `TMPDIR` to a directory inside it for a test run.
+The folder is always new; the engine records no existing path as scratch. Allocate
+one folder for each piece of work, so that each can go as soon as its work is done. A
+scratch folder neither waits for an unretired review round nor blocks the next
+`allocate`. Its name starts with `review-` because it uses the same receipt, but the
+receipt's `head` is the null commit id, so the review tools refuse it as a review
+round.
+
+Retire it with `seal`, `preview` and `apply --round <receipt-id>`, exactly as in
+*Retire each round before the next* below, with the receipt's `id` and a manifest whose
+`discard` entry names the folder and says where its results went. Every check there
+applies, and a folder that something outside it depends on is `kept`. The engine does
+not look for unpushed commits in a clone inside the folder: check that before sealing.
+The inventory is not `complete` while a scratch folder remains.
 
 The registry lives at `<git-common-dir>/devkit/<scratch.session_registry>/`.
 It binds the common directory identity, allocation identities, original root
