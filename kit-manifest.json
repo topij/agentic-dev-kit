@@ -96,7 +96,7 @@
     },
     "docs/agentic-dev-kit/session-cleanup.md": {
       "role": "doctrine",
-      "sha256": "95406b2b7b03d6895a0585733360a1482c3efae8c27d9bdbda98e8ee0f81b203"
+      "sha256": "dea5657d88241482bbd2abb830fb085621902aa1c693ca1b082bb606c873c875"
     },
     "docs/agentic-dev-kit/skill-routing/cases.json": {
       "role": "repo-only",
@@ -175,7 +175,7 @@
     },
     "docs/agentic-dev-kit/workflows/wrap-up.md": {
       "role": "workflow",
-      "sha256": "e8f0068a544db571e0c66f52fafb7f2513782e1196d5833b6b1cf346efd8433d"
+      "sha256": "c00650971751c668378a675dbfaa80f67a6d01540472ae2d231cc33de2089b98"
     },
     "docs/agentic-dev-kit/writing-for-agents.md": {
       "role": "doctrine",
@@ -917,7 +917,7 @@
     },
     "scripts/tests/test_portability.py": {
       "role": "test",
-      "sha256": "271e4617544160a013dc57ecc92331d339440432f20abb34fddd12400816d057"
+      "sha256": "164cf5f9aca8a21492edfe29fd336295365d90f82c2975d935d0d9a1c95269db"
     },
     "scripts/tests/test_pr_followup_hook.py": {
       "role": "test",

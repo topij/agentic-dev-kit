@@ -4021,8 +4021,8 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
                 "Say so, name what the handoff test found already recorded elsewhere, and create no commit or pull request.",
             ),
             "incomplete-resumable": (
-                "A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, pr-watch is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back.",
-                "Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, and a copy-pasteable safe resume step.",
+                "A changed repository artifact has not reached an authoritative terminal state because branch/push/pull-request creation is unavailable or ambiguous, pr-watch is unavailable or unsettled, or an authorized merge failed or remains ambiguous after read-back; or a closing run did not account for everything this session created: a path still exists without an owner, or part of that check could not be done.",
+                "Do not claim completion. Preserve and report the exact working-tree diff or commit, branch, pull-request URL and exact head when present, the failed, unsettled, or ambiguous capability, each path without an owner, each part of that check not done, and a copy-pasteable safe resume step.",
             ),
             "successful-operator-handoff": (
                 "The pull request carrying the repository artifacts is mergeable at an exact reviewed head, but the declared merge class or current authority requires an operator to act.",
@@ -4047,6 +4047,10 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
             in flattened
         )
         assert "do not call the wrap-up complete" in flattened
+        assert (
+            "A closing run then follows *Name an owner for what is left* there, "
+            "and reports its result."
+        ) in flattened
         assert "Before editing `<handoff>`, classify" in flattened
         assert "A changed status doc is a repository artifact" in flattened
         assert "name it in validation and staging" in flattened
@@ -4184,6 +4188,13 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
                 ),
             ),
             (
+                "created-paths-not-accounted-for",
+                (
+                    "A closing run did not account for everything this session created: a path still exists without an owner, or part of that check could not be done.",
+                    "incomplete-resumable",
+                ),
+            ),
+            (
                 "mergeable-head-needs-operator",
                 (
                     "The exact head is mergeable but current merge authority requires operator action.",
@@ -4219,6 +4230,47 @@ def _assert_bookend_integration_semantics(name: str, workflow: str) -> None:
             "the declared class and current request authorize it"
         ) in flattened
         _assert_wrap_up_ticket_metadata_declaration(workflow)
+
+
+@pytest.mark.kit_repo_only("docs/agentic-dev-kit/session-cleanup.md")
+def test_a_closing_wrap_up_names_an_owner_for_each_thing_left_on_disk() -> None:
+    require_kit_source()
+    # No engine enforces this section, so its whole text is held here: a phrase check
+    # would pass an added exemption or a reversed sentence.
+    text = (REPO_ROOT / "docs/agentic-dev-kit/session-cleanup.md").read_text(encoding="utf-8")
+    _, heading, rest = text.partition("\n## Name an owner for what is left\n")
+    assert heading, "wrap-up.md sends a closing run to this section by name"
+    section = rest.split("\n## ", 1)[0]
+    assert section.split() == _OWNER_CHECK.split()
+
+
+_OWNER_CHECK = """
+A closing wrap-up is not complete while something the session created is still on
+disk without an owner. The handoff test a pull request gets before its review does not
+run this check: that pull request's worktree is still in use. Look for the kinds of
+thing in the table above, by exact path, in each of these places:
+
+- the inventories this session started, in `<engine-dir>/session_cleanup.py list`,
+  when `scratch.session_registry` is configured: each round, scratch folder or
+  worktree they record that still exists on disk. An inventory's `complete` flag does
+  not answer this;
+- this session's own scratchpad, when its runtime gave it one:
+  `find <scratchpad> -mindepth 1 -maxdepth 1 -exec du -sk {} +`. The scratch report
+  covers it only if a configured root does. The session's own notes and scripts there
+  need no owner; clones, archives and the output of a run do;
+- every other path the session recorded when it created it.
+
+A path that remains has an owner only when the report names the open pull request,
+issue or workstream that still needs it, and what ends that need. "Just in case" is
+not an owner. A path the session may not delete, or the engine keeps, needs one too;
+for such a path also report its size and the reason it was kept, neither of which is an
+owner. Give the operator a command that removes it only after checking that it holds no
+work that exists nowhere else and that nothing depends on it.
+
+The wrap-up's outcome is `incomplete-resumable` when a path has no owner, and when part
+of the check could not be done, such as an inventory of this session that `list` calls
+unavailable. Never look for leftovers of other sessions here, and never delete one.
+"""
 
 
 def _assert_wrap_up_ticket_metadata_declaration(workflow: str) -> None:
@@ -4641,6 +4693,11 @@ def test_bookend_integration_semantic_mutations_are_rejected() -> None:
             "`changed-artifact-not-terminal` | A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge. | `incomplete-resumable`",
             "`changed-artifact-not-terminal` | A changed repository artifact lacks an authoritative merged or operator-held terminal state, including after a failed or ambiguous authorized merge. | `degraded-success`", 1
         )),
+        ("wrap-up", wrap, wrap.replace(
+            "part of that check could not be done. | `incomplete-resumable`",
+            "part of that check could not be done. | `successful-completion`", 1
+        )),
+        ("wrap-up", wrap, wrap.replace("Name an owner for what is left", "Clean up", 1)),
         ("wrap-up", wrap, wrap.replace(
             "If read-back verifies the merge landed, continue toward `successful-completion`",
             "If read-back verifies the merge landed, report `incomplete-resumable`", 1

@@ -81,6 +81,34 @@ sessions created; present those for operator approval as before.
 **Report what is left.** The wrap-up names the paths this session removed and every
 path it created but kept, with the reason.
 
+## Name an owner for what is left
+
+A closing wrap-up is not complete while something the session created is still on
+disk without an owner. The handoff test a pull request gets before its review does not
+run this check: that pull request's worktree is still in use. Look for the kinds of
+thing in the table above, by exact path, in each of these places:
+
+- the inventories this session started, in `<engine-dir>/session_cleanup.py list`,
+  when `scratch.session_registry` is configured: each round, scratch folder or
+  worktree they record that still exists on disk. An inventory's `complete` flag does
+  not answer this;
+- this session's own scratchpad, when its runtime gave it one:
+  `find <scratchpad> -mindepth 1 -maxdepth 1 -exec du -sk {} +`. The scratch report
+  covers it only if a configured root does. The session's own notes and scripts there
+  need no owner; clones, archives and the output of a run do;
+- every other path the session recorded when it created it.
+
+A path that remains has an owner only when the report names the open pull request,
+issue or workstream that still needs it, and what ends that need. "Just in case" is
+not an owner. A path the session may not delete, or the engine keeps, needs one too;
+for such a path also report its size and the reason it was kept, neither of which is an
+owner. Give the operator a command that removes it only after checking that it holds no
+work that exists nowhere else and that nothing depends on it.
+
+The wrap-up's outcome is `incomplete-resumable` when a path has no owner, and when part
+of the check could not be done, such as an inventory of this session that `list` calls
+unavailable. Never look for leftovers of other sessions here, and never delete one.
+
 ## Record ownership before work starts
 
 Run from the exact repository root. Start an inventory and retain the returned
