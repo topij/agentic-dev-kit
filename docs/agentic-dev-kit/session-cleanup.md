@@ -18,10 +18,11 @@ can remove them safely.
 session created it and recorded its exact absolute path at creation: an allocation
 receipt, a registry inventory, a worktree it added, or a path it noted when it ran
 `mktemp`, `git clone` or an extract. A name, an age, a location or a similar-looking
-sibling is not ownership. Create ad-hoc scratch under an expanded `scratch.roots`
-entry (the runtime's own scratchpad only when a root covers it), never directly under
-the system temp directory or inside the repository, so `sweep_scratch.py` can still
-see whatever is missed.
+sibling is not ownership. Create ad-hoc scratch in a folder from `allocate-scratch`
+(*Allocate a folder for scratch* below) when `scratch.session_registry` is configured,
+and otherwise under an expanded `scratch.roots` entry (the runtime's own scratchpad
+only when a root covers it). Never create it directly under the system temp directory
+or inside the repository. `sweep_scratch.py` can then still see whatever is missed.
 
 **Clean up at each point where a thing stops being needed**, not only at the end:
 
@@ -29,6 +30,7 @@ see whatever is missed.
 |---|---|---|
 | A review round | its receipt or findings are recorded on the PR | the round retirement in `fallback-review-panel.md`, or the registry lifecycle below |
 | A lens or verifier worktree | its findings are dispositioned on the PR | `git worktree remove <path>` without `--force`, after checking its status and that its `HEAD` is reachable from a local branch or tag (a remote-tracking ref can be pruned) |
+| A scratch folder from `allocate-scratch`, with everything in it | nothing in it is needed, and no work in a clone (commits, changed or untracked files, stashes) exists only there | retire it alone, as *Allocate a folder for scratch* below shows |
 | A throwaway clone, extracted archive, eval output or build tree | its result has been read and anything worth keeping copied out | delete that exact recorded path |
 | A killed or abandoned test run's basetemp | the run it belonged to is over | delete that exact recorded path |
 | A parallel lane this session launched and recorded | its PR merged and its PR body carries the lane's handoff | `<engine-dir>/dev_session.sh rm <scope>`, which owns the lane's sandbox removal; never delete a lane's `state/` sandbox by hand |
@@ -168,6 +170,52 @@ fetch refspec maps into `refs/heads` or `refs/tags` (a mirror refspec, or
 Checkout-local refs such as bisect/worktree/rewritten refs disappear on removal
 and cannot establish retention. Other custom ref namespaces are conservatively
 insufficient too. Codex's native archive preserves its commit snapshot instead.
+
+### Allocate a folder for scratch
+
+Clones, probe trees, extracted archives, logs and test output go in a folder the
+engine makes and records, so the session can delete them itself without a raw
+recursive delete. Allocate one before the first bulky file:
+
+```sh
+uv run <engine-dir>/session_cleanup.py allocate-scratch <session> --root <expanded-root>
+```
+
+Use the returned `path`. For a test run, set `TMPDIR` to a directory inside it on that
+command only, not with `export`: a `preview` or `apply` that inherits it opens its own
+temporary file in the folder and reports itself as an active user.
+
+The folder is always new; the engine records no existing path as scratch. Allocate
+one folder for each piece of work, so that each can go as soon as its work is done. A
+scratch folder does not wait for an unretired review round, and does not count as one
+in the next `allocate`. The folder's name starts with `review-` because it uses
+the same receipt, but the receipt's `head` is the null commit id, so `panel_prompt.py`
+refuses a lens tree placed in it.
+
+Retire it with `seal`, `preview` and `apply --round <receipt-id>`, exactly as in
+*Retire each round before the next* below, with the receipt's `id` and a manifest whose
+`discard` entry names the folder and says where its results went. Two things to do
+yourself before sealing:
+
+- **Check what the engine does not.** Its dependency check is partial, and it does not
+  look for unsaved work. Confirm that nothing outside the folder uses a repository in it,
+  and that no commit, stash, or changed or untracked file exists only there.
+- **Make every directory in it writable.** Killed test runs can leave read-only ones.
+  A delete that stops on one has already started, and it can end in a state that the
+  same `apply --round` cannot finish. The inventory then refuses new allocations.
+
+```sh
+find <path> -type d ! -perm -700 -exec chmod u+rwx {} \;
+```
+
+If `apply --round` still stops partway, fix what its reason names and run it again with
+the same approval token. If it then answers `kept`, leave the folder, report it, and use
+a new inventory for further work.
+
+The inventory is not `complete` while a scratch folder remains. Sealing the whole
+inventory refuses while a scratch folder has no seal of its own, because that
+inventory's `apply` deletes every folder it records. To keep a folder and retire a
+worktree, track the worktree in a new inventory.
 
 ## Filesystem identity, and reconciling an inventory
 

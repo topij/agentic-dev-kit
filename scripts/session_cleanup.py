@@ -52,6 +52,9 @@ SCHEMA = "devkit-cleanup-session/2"
 # stable_identity and schema 2.
 LEGACY_SCHEMA = "devkit-cleanup-session/1"
 LIMIT = 1024 * 1024
+# The head a scratch folder's receipt carries: Git's null object id. No commit has
+# it, so require_review_scratch refuses the folder as a review round of any head.
+NO_HEAD = "0" * 40
 KINDS = {"report", "finding", "verification", "compute", "source", "asset", "receipt"}
 # A retained item is an exception to discard-by-default (#1256, #1315): it names
 # the unfinished task that needs it, the next action, and when it may be deleted.
@@ -645,20 +648,54 @@ class Registry:
         if any(r["status"] == "removing" for r in record["rounds"]):
             raise sweep.ConfigError("an earlier round's retirement was interrupted; resume it with "
                                     "preview/apply --round before allocating another")
-        pending = [r for r in record["rounds"] if r["status"] != "removed" and not r.get("kept")]
+        # A scratch folder (allocate_scratch) is not a round of a review loop, so it
+        # does not count here. Entries that share this skip's shape, and each result:
+        # - a scratch entry still "allocated": skipped, and --keep-previous does not
+        #   mark it; the inventory stays incomplete until it is retired.
+        # - a scratch entry "removing": refused above, before this list is built.
+        # - an unretired review round beside a scratch entry: still counted.
+        # - an entry written before the key existed: no key, counted as a round.
+        # - a hand-edited `scratch` that is not exactly true: counted as a round.
+        pending = [r for r in record["rounds"] if r["status"] != "removed" and not r.get("kept")
+                   and r.get("scratch") is not True]
         if pending and not (keep_previous and keep_previous.strip()):
             ids = ", ".join(r["receipt"]["id"] for r in pending)
             raise sweep.ConfigError(f"earlier round {ids} is not retired; retire it with seal, preview "
                                     "and apply --round, or pass --keep-previous <reason>")
+        self.require_allocatable_root(record, root)
+        for entry in pending:
+            entry["kept"] = keep_previous.strip()
+        return self.record_allocation(record, root, head)
+
+    def allocate_scratch(self, record: dict, root: str) -> dict:
+        """Allocate a recorded folder for this session's own temporary files.
+
+        It is a round entry marked `scratch`, so seal, preview and apply --round
+        retire it under every check a review round gets, and nothing here deletes.
+        The folder is always new: no existing path can be recorded as scratch. Its
+        receipt, and so its `review-<id>` name, is the one the sweeper validates.
+        """
+        self.require_open(record)
+        canonical(Path(root))
+        if any(r["status"] == "removing" for r in record["rounds"]):
+            raise sweep.ConfigError("an earlier round's retirement was interrupted; resume it with "
+                                    "preview/apply --round before allocating another")
+        self.require_allocatable_root(record, root)
+        return self.record_allocation(record, root, NO_HEAD, scratch=True)
+
+    def require_allocatable_root(self, record: dict, root: str) -> None:
         # A widened policy loads an older inventory (#1494), but a root added
         # since it was recorded is not one it holds authority in.
         if root.rstrip("/") not in self.stored_roots(record, self.repo):
             raise sweep.ConfigError("review round root is not one of this inventory's recorded "
                                     "scratch.roots; start a new session for the current roots")
-        for entry in pending:
-            entry["kept"] = keep_previous.strip()
+
+    def record_allocation(self, record: dict, root: str, head: str, scratch: bool = False) -> dict:
         receipt = sweep.create_review_round(root, head, self.settings, self.repo)
-        record["rounds"].append({"receipt": receipt, "namespace": str(self.repo), "status": "allocated"})
+        entry = {"receipt": receipt, "namespace": str(self.repo), "status": "allocated"}
+        if scratch:
+            entry["scratch"] = True
+        record["rounds"].append(entry)
         record["complete"] = False
         self.save(record)  # No reviewer starts until this durable publication returns.
         return receipt
@@ -707,6 +744,20 @@ class Registry:
 
     def seal(self, record: dict, manifest: dict) -> dict:
         self.require_open(record)
+        # The inventory's apply deletes every recorded folder. A scratch folder can
+        # hold work a session means to keep, so it needs its own seal first. Sealing
+        # closes the inventory to new allocations, so none can appear after this.
+        # - scratch "allocated" with no seal, its path present or gone: refused.
+        # - scratch with its own seal, or already "removed": passes.
+        # - scratch "removing": passes; it was sealed before its removal began.
+        # - a review round: passes, as before; this seal speaks for it.
+        # - a hand-edited `scratch` that is truthy but not true: refused, as scratch.
+        unsealed = [r["receipt"]["path"] for r in record["rounds"]
+                    if r.get("scratch") and r["status"] == "allocated" and r.get("seal") is None]
+        if unsealed:
+            raise sweep.ConfigError("scratch folders have no seal of their own, and this inventory's apply "
+                                    "would delete them; retire each with seal, preview and apply --round, or "
+                                    "track the other paths in a new inventory: " + ", ".join(unsealed))
         record["seal"] = self.retain(record, manifest, record["rounds"], None)
         self.save(record)
         return record["seal"]
@@ -1409,8 +1460,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("start")
     sub.add_parser("list")
-    for action in ("allocate", "track-worktree", "track-process", "seal", "preview", "apply", "reconcile",
-                   "retire-evidence"):
+    for action in ("allocate", "allocate-scratch", "track-worktree", "track-process", "seal", "preview",
+                   "apply", "reconcile", "retire-evidence"):
         command = sub.add_parser(action)
         command.add_argument("session")
         if action == "allocate":
@@ -1418,6 +1469,8 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--head", required=True)
             command.add_argument("--keep-previous", metavar="REASON",
                                  help="allocate while earlier rounds stay unretired; they retire with the inventory")
+        elif action == "allocate-scratch":
+            command.add_argument("--root", required=True)
         elif action == "track-worktree":
             command.add_argument("path", type=Path)
             command.add_argument("--runtime", choices=("git", "codex"), required=True)
@@ -1463,6 +1516,8 @@ def main(argv: list[str] | None = None) -> int:
                 result = record
                 if args.action == "allocate":
                     result = registry.allocate(record, args.root, args.head, args.keep_previous)
+                elif args.action == "allocate-scratch":
+                    result = registry.allocate_scratch(record, args.root)
                 elif args.action == "seal" and args.round is not None:
                     result = registry.seal_round(record, args.round, read_json(args.manifest))
                 elif args.action == "preview" and args.round is not None:
