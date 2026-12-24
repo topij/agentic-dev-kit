@@ -208,7 +208,9 @@ def _run(root: Path, *args: str) -> subprocess.CompletedProcess:
         if _run_ok(root, "rev-parse", "--verify", f"{rev}^{{commit}}"):
             head = _git(root, "rev-parse", f"{rev}^{{commit}}")
             key = (str(root), head)
-            if key not in _DEFAULT_TREES:
+            # A passing test's directory is deleted, and pytest before 9.2 can give
+            # its name to the next test, so a cached tree may be gone.
+            if key not in _DEFAULT_TREES or not Path(_DEFAULT_TREES[key]).is_dir():
                 _DEFAULT_TREES[key] = _detached_tree(root, root.parent, head)
             args = (*args, "--scratch", _DEFAULT_TREES[key])
     return subprocess.run(
