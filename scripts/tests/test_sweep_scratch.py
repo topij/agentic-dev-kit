@@ -1435,7 +1435,7 @@ def test_finished_round_reclaims_fresh_clones_but_not_another_round(root, repo):
     sweep.validate_review_round(other, settings, repo)
 
 
-FUTURE = 2_000_000_000  # 2033-05-18, the date a cs-toolkit test gave the file that kept its round
+FUTURE = int(time.time()) + 3650 * DAY
 
 
 def _future_dated(path: Path) -> Path:
@@ -1458,13 +1458,13 @@ def test_finished_round_reclaims_a_future_mtime_with_a_real_ctime(root, repo, wh
 
 
 @pytest.mark.parametrize("kind", ["linked", "bare-outside-worktree", "separate-outside-main"])
-def test_a_future_dated_path_does_not_exempt_outside_dependencies(root, repo, base, kind):
+def test_a_future_mtime_with_a_real_ctime_does_not_exempt_outside_dependencies(root, repo, base, kind):
     settings, receipt, path = _round(root, repo)
     _future_dated(path / "newest.sqlite3")
     _outside_dependency(kind, path, repo, base)
     result = sweep.finish_review_round(receipt, settings, repo, apply=True, reviewers_finished=True)
     assert result.action == "kept"
-    assert result.reason.startswith("now live-worktree") or result.reason.startswith("live-worktree")
+    assert result.reason.startswith("live-worktree")
     assert path.exists()
 
 
@@ -1473,18 +1473,27 @@ def _classify_owned(path: Path, *, now: float, owned: bool = True):
                           grace_seconds=0, now=now, owned=owned)
 
 
-@pytest.mark.parametrize("written", ["another-file", "the-future-dated-file"])
-def test_a_write_during_the_check_is_seen_by_ctime_beside_a_future_dated_path(root, written):
-    # ``now`` is read before the scan, so a write that lands during it is newer than ``now``.
+@pytest.mark.parametrize("written", [None, "another-file", "the-future-dated-file"])
+def test_a_write_just_before_its_path_is_scanned_is_seen_by_ctime(root, monkeypatch, written):
     path = _tree(root / "round")
     dated = _future_dated(path / "newest.sqlite3")
-    if written == "another-file":
-        (path / "sub" / "file.txt").write_text("still being written\n", encoding="utf-8")
-    else:
-        dated.write_text("still being written\n", encoding="utf-8")
-        os.utime(dated, (FUTURE, FUTURE))  # only its ctime tells when it was written
-    assert _classify_owned(path, now=time.time() - 60).owner == sweep.GRACE
-    assert _classify_owned(path, now=time.time() + 60).owner == sweep.STALE
+    target = {"another-file": path / "sub" / "file.txt", "the-future-dated-file": dated}.get(written)
+    real, writes = os.lstat, []
+
+    def lstat(name, *args, **kwargs):
+        if target is not None and not writes and str(name) == str(target):
+            writes.append(name)
+            time.sleep(0.05)  # past the coarse tick some filesystems stamp with
+            target.write_text("still being written\n", encoding="utf-8")
+            if target == dated:
+                os.utime(dated, (FUTURE, FUTURE))  # only its ctime tells when it was written
+        return real(name, *args, **kwargs)
+
+    time.sleep(0.05)
+    now = time.time()  # after the fixture, so only a write inside the scan is newer
+    monkeypatch.setattr(sweep.os, "lstat", lstat)
+    assert _classify_owned(path, now=now).owner == (sweep.GRACE if written else sweep.STALE)
+    assert bool(writes) is bool(written)
 
 
 def test_a_future_mtime_leaves_the_ctime_to_date_an_owned_path(root):
@@ -1506,9 +1515,12 @@ def test_a_ctime_from_before_the_clock_was_set_back_does_not_keep_a_round(root, 
 def test_the_age_sweep_still_keeps_a_future_mtime_with_a_real_ctime(root, repo, grace):
     entry = _tree(root / "entry")
     _future_dated(entry / "newest.sqlite3")
-    reports, outcomes = _run([root], repo, older_than=0, grace=grace)
+    settings = _settings([root], repo, grace)
+    # Late enough that every ctime is past the grace window; only the mtime is ahead.
+    later = time.time() + 30 * DAY
+    reports = sweep.survey(settings, root=repo, now=later)
     assert _owners(reports) == {"entry": sweep.GRACE}
-    assert outcomes == []
+    assert sweep.apply(reports, settings, older_than=0, now_fn=lambda: later) == []
     assert entry.is_dir()
 
 

@@ -773,7 +773,7 @@
         "scripts/session_cleanup.py"
       ],
       "role": "engine",
-      "sha256": "2e5608e11c919c1a9b8b5f52ca9f7a99f2ca793e4bad5ab56e6cfe43b0d9073f"
+      "sha256": "068ae5efb9988fb2bf02e6ec037d7fd1d5241df2b8bcfc4fe496469750dbf6c8"
     },
     "scripts/tests/_repo_layout.py": {
       "role": "test",
@@ -961,7 +961,7 @@
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",
-      "sha256": "2bc4ea8c86b0c719cf30e4d654bee520f86ea3f6b74e27d28a4b905971fcdc7f"
+      "sha256": "e46bdc29ff2efd07b7f80bdf8eeb6b4f6cd70476f5a8c39ea83db1de49ea3c63"
     },
     "scripts/tests/test_skill_routing_eval.py": {
       "role": "repo-only",
@@ -977,7 +977,7 @@
     },
     "scripts/tests/test_sweep_scratch.py": {
       "role": "test",
-      "sha256": "ce170d7dbf7e1bc317f79d26290df61067f4a37ee8012022498fea9d6e4c10d3"
+      "sha256": "34400d4da4587ee951952a5f4c725e19c764fce1e2fe2f57577bae54ffaa160c"
     },
     "scripts/tests/test_systemize_artifacts.py": {
       "role": "test",

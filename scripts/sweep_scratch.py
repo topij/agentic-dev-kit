@@ -885,9 +885,13 @@ def _stamp(st: os.stat_result, *, owned: bool = False) -> float:
       path's ctime, which neither can set, still says when it was written;
     - an mtime or ctime from before the clock was set back: ignored. Nothing says
       when that path was written, and the caller has attested that its processes ended;
-    - a write that lands during the scan is NOT one. ``classify`` read its ``now``
-      before the scan, but this clock is read after the path's ``lstat``, so the
-      write counts and still keeps the round.
+    - a write by a process on a filesystem whose clock runs ahead of this host's:
+      ignored, though it is a real write. Only the caller's attestation covers it.
+
+    A write that lands after ``classify`` read its ``now`` and before the scan reads
+    that path is not ahead of this clock, which is read after the path's ``lstat``, so
+    it still keeps the round. That is a narrow window, not a guard against concurrent
+    writers: a write after its path was scanned is missed, here and before this rule.
 
     The age sweep has no such attestation, so there a future time still keeps the entry.
     """
@@ -1169,9 +1173,9 @@ def finish_review_round(record: dict, settings: Settings, repo: Path, *, apply: 
     The age exemption applies only to an allocated, identity-matched round whose
     caller attests reviewers and descendant processes have ended. Unowned session
     entries, reused paths, live worktrees, borrowed stores, git dirs something
-    outside the round depends on, aliases and unreadable entries are NOT exempt,
-    and neither is a write that lands during the check. A timestamp in the future is
-    ignored rather than read as such a write (``_stamp``).
+    outside the round depends on, aliases and unreadable entries are NOT exempt.
+    A timestamp in the future is ignored (``_stamp``). A write during retirement is
+    not reliably detected, so the attestation is what rules one out.
     A ``.git`` file that does not start with ``gitdir:`` is not protected here
     (#997). Fixture git dirs are not protected in any entry; ``_detached_reason``
     lists what is (#1185).

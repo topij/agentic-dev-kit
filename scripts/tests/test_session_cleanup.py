@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1158,7 +1159,8 @@ def test_a_future_dated_file_does_not_keep_a_sealed_folder(session, allocator, r
     receipt = allocator(registry, record)
     dated = Path(receipt["path"]) / "newest.sqlite3"
     dated.write_text("fixture\n")
-    os.utime(dated, (2_000_000_000, 2_000_000_000))
+    ahead = time.time() + 3650 * 86400
+    os.utime(dated, (ahead, ahead))
     manifest = {"evidence_complete": True, "retain": [],
                 "discard": [{"source": receipt["path"], "reason": "a test's output"}]}
     registry.seal_round(record, receipt["id"], manifest)
