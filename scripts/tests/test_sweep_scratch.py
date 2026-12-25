@@ -1487,6 +1487,12 @@ def test_a_write_during_the_check_is_seen_by_ctime_beside_a_future_dated_path(ro
     assert _classify_owned(path, now=time.time() + 60).owner == sweep.STALE
 
 
+def test_a_future_mtime_leaves_the_ctime_to_date_an_owned_path(root):
+    st = _future_dated(root / "newest.sqlite3").stat()
+    assert sweep._stamp(st, owned=True) == st.st_ctime
+    assert sweep._stamp(st) == st.st_mtime == FUTURE
+
+
 def test_a_ctime_from_before_the_clock_was_set_back_does_not_keep_a_round(root, monkeypatch):
     path = _tree(root / "round")
     earlier = time.time() - 365 * DAY

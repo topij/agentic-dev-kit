@@ -977,7 +977,7 @@
     },
     "scripts/tests/test_sweep_scratch.py": {
       "role": "test",
-      "sha256": "8f4af0850c713654274061e8112301491a6e8b2fafdd4a7cca9189f9810b1c53"
+      "sha256": "ce170d7dbf7e1bc317f79d26290df61067f4a37ee8012022498fea9d6e4c10d3"
     },
     "scripts/tests/test_systemize_artifacts.py": {
       "role": "test",
