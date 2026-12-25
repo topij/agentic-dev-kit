@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1149,6 +1150,27 @@ def allocate_scratch(registry, record):
     root = cleanup.sweep.expand_root(registry.settings.roots[0], root=registry.repo)
     Path(root).mkdir(parents=True, exist_ok=True)
     return registry.allocate_scratch(record, root)
+
+
+@pytest.mark.parametrize("allocator", [allocate, allocate_scratch])
+@pytest.mark.parametrize("route", ["round", "inventory"])
+def test_a_future_dated_file_does_not_keep_a_sealed_folder(session, allocator, route):
+    registry, record, _ = session
+    receipt = allocator(registry, record)
+    dated = Path(receipt["path"]) / "newest.sqlite3"
+    dated.write_text("fixture\n")
+    ahead = time.time() + 3650 * 86400
+    os.utime(dated, (ahead, ahead))
+    manifest = {"evidence_complete": True, "retain": [],
+                "discard": [{"source": receipt["path"], "reason": "a test's output"}]}
+    registry.seal_round(record, receipt["id"], manifest)
+    if route == "round":
+        result = apply_round(registry, record, receipt)
+    else:
+        registry.seal(record, manifest)
+        result = apply(registry, record)
+    assert [item["action"] for item in result["paths"]] == ["removed"], result["paths"]
+    assert not Path(receipt["path"]).exists()
 
 
 def test_unretired_scratch_and_review_rounds_do_not_hold_each_other_up(session):
