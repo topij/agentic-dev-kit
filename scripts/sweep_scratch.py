@@ -37,7 +37,8 @@ child of a root is one **entry**, and every entry gets exactly one owner class:
 ``in-grace``
     Something anywhere inside the entry was modified within
     ``scratch.grace_window``. The newest timestamp over the whole tree decides,
-    not the top directory's.
+    not the top directory's. A timestamp later than now counts as just modified,
+    except in a review round retired by its receipt, where it is ignored (``_stamp``).
 ``stale``
     Neither of the above, and fully scanned.
 ``unclassified``
@@ -871,10 +872,30 @@ class _Scan:
     linked: str | None = None
 
 
-def _stamp(st: os.stat_result) -> float:
+def _stamp(st: os.stat_result, *, owned: bool = False) -> float:
     """When a path last changed: an mtime restored by ``tar -x`` or ``cp -a`` is
-    not, but the ctime of the restoring write is."""
-    return max(st.st_mtime, st.st_ctime)
+    not, but the ctime of the restoring write is.
+
+    ``owned`` (a review round being retired by its receipt) ignores a time later
+    than the clock reads now, which cannot say when anything was written. A round has
+    no grace window to outwait, so such a time would keep it until that date arrives.
+    What can carry one, and what each still answers:
+
+    - an mtime set ahead with ``utime`` or restored by an archive: ignored. The
+      path's ctime, which neither can set, still says when it was written;
+    - an mtime or ctime from before the clock was set back: ignored. Nothing says
+      when that path was written, and the caller has attested that its processes ended;
+    - a write that lands during the scan is NOT one. ``classify`` read its ``now``
+      before the scan, but this clock is read after the path's ``lstat``, so the
+      write counts and still keeps the round.
+
+    The age sweep has no such attestation, so there a future time still keeps the entry.
+    """
+    times = (st.st_mtime, st.st_ctime)
+    if owned:
+        clock = time.time()
+        times = tuple(t for t in times if t <= clock)
+    return max(times, default=0.0)
 
 
 def _usage(st: os.stat_result) -> int:
@@ -887,10 +908,10 @@ def scan(entry: str, top: os.stat_result, *, owned: bool = False) -> _Scan:
 
     ``owned`` is set only for a review round being retired by its allocation
     receipt; it exempts a ``.git`` file that does not start with ``gitdir:`` (see
-    ``_linked_gitdir_reason``). Detached git dirs are judged by
+    ``_linked_gitdir_reason``) and a timestamp in the future (see ``_stamp``). Detached git dirs are judged by
     ``_detached_reason`` either way.
     """
-    result = _Scan(size=_usage(top), newest=_stamp(top))
+    result = _Scan(size=_usage(top), newest=_stamp(top, owned=owned))
     if not stat.S_ISDIR(top.st_mode):
         return result
     if _looks_like_git_dir(entry):
@@ -912,7 +933,7 @@ def scan(entry: str, top: os.stat_result, *, owned: bool = False) -> _Scan:
                 result.problems.append(f"unreadable {child}: {exc.strerror}")
                 continue
             result.size += _usage(st)
-            result.newest = max(result.newest, _stamp(st))
+            result.newest = max(result.newest, _stamp(st, owned=owned))
             if st.st_dev != top.st_dev:
                 result.problems.append(f"{child} is on another filesystem")
                 if name in dirnames:
@@ -1148,7 +1169,9 @@ def finish_review_round(record: dict, settings: Settings, repo: Path, *, apply: 
     The age exemption applies only to an allocated, identity-matched round whose
     caller attests reviewers and descendant processes have ended. Unowned session
     entries, reused paths, live worktrees, borrowed stores, git dirs something
-    outside the round depends on, aliases and unreadable entries are NOT exempt.
+    outside the round depends on, aliases and unreadable entries are NOT exempt,
+    and neither is a write that lands during the check. A timestamp in the future is
+    ignored rather than read as such a write (``_stamp``).
     A ``.git`` file that does not start with ``gitdir:`` is not protected here
     (#997). Fixture git dirs are not protected in any entry; ``_detached_reason``
     lists what is (#1185).

@@ -24,7 +24,7 @@ import sys
 import textwrap
 import time
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from conftest import REPO_ROOT, require_kit_source
@@ -83,7 +83,7 @@ def _mtime_only(request, monkeypatch):
     engine's ``max(mtime, ctime)`` would read every fixture as fresh. Age is judged
     by mtime alone here; a test whose name holds ``ctime`` keeps the real stamp."""
     if "ctime" not in request.node.name:
-        monkeypatch.setattr(sweep, "_stamp", lambda st: st.st_mtime)
+        monkeypatch.setattr(sweep, "_stamp", lambda st, **_: st.st_mtime)
 
 
 def _make_removable(path: str) -> None:
@@ -1433,6 +1433,77 @@ def test_finished_round_reclaims_fresh_clones_but_not_another_round(root, repo):
     assert not path.exists()
     assert sibling.exists()
     sweep.validate_review_round(other, settings, repo)
+
+
+FUTURE = 2_000_000_000  # 2033-05-18, the date a cs-toolkit test gave the file that kept its round
+
+
+def _future_dated(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("fixture\n", encoding="utf-8")
+    os.utime(path, (FUTURE, FUTURE))
+    return path
+
+
+@pytest.mark.parametrize("where", ["file", "directory", "round"])
+def test_finished_round_reclaims_a_future_mtime_with_a_real_ctime(root, repo, where):
+    settings, receipt, path = _round(root, repo)
+    dated = _future_dated(path / "pytest-0" / "backups" / "newest.sqlite3")
+    os.utime({"file": dated, "directory": dated.parent, "round": path}[where], (FUTURE, FUTURE))
+    assert sweep.finish_review_round(receipt, settings, repo).action == "eligible"
+    assert path.exists()
+    result = sweep.finish_review_round(receipt, settings, repo, apply=True, reviewers_finished=True)
+    assert result.action == "removed", result.reason
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("kind", ["linked", "bare-outside-worktree", "separate-outside-main"])
+def test_a_future_dated_path_does_not_exempt_outside_dependencies(root, repo, base, kind):
+    settings, receipt, path = _round(root, repo)
+    _future_dated(path / "newest.sqlite3")
+    _outside_dependency(kind, path, repo, base)
+    result = sweep.finish_review_round(receipt, settings, repo, apply=True, reviewers_finished=True)
+    assert result.action == "kept"
+    assert result.reason.startswith("now live-worktree") or result.reason.startswith("live-worktree")
+    assert path.exists()
+
+
+def _classify_owned(path: Path, *, now: float, owned: bool = True):
+    return sweep.classify(str(path), device=path.stat().st_dev, worktrees=[], stores=[], roots=[],
+                          grace_seconds=0, now=now, owned=owned)
+
+
+@pytest.mark.parametrize("written", ["another-file", "the-future-dated-file"])
+def test_a_write_during_the_check_is_seen_by_ctime_beside_a_future_dated_path(root, written):
+    # ``now`` is read before the scan, so a write that lands during it is newer than ``now``.
+    path = _tree(root / "round")
+    dated = _future_dated(path / "newest.sqlite3")
+    if written == "another-file":
+        (path / "sub" / "file.txt").write_text("still being written\n", encoding="utf-8")
+    else:
+        dated.write_text("still being written\n", encoding="utf-8")
+        os.utime(dated, (FUTURE, FUTURE))  # only its ctime tells when it was written
+    assert _classify_owned(path, now=time.time() - 60).owner == sweep.GRACE
+    assert _classify_owned(path, now=time.time() + 60).owner == sweep.STALE
+
+
+def test_a_ctime_from_before_the_clock_was_set_back_does_not_keep_a_round(root, monkeypatch):
+    path = _tree(root / "round")
+    earlier = time.time() - 365 * DAY
+    monkeypatch.setattr(sweep, "time", SimpleNamespace(time=lambda: earlier))
+    _set_age(path, 0)
+    assert _classify_owned(path, now=earlier).owner == sweep.STALE
+    assert _classify_owned(path, now=earlier, owned=False).owner == sweep.GRACE
+
+
+@pytest.mark.parametrize("grace", [0, GRACE])
+def test_the_age_sweep_still_keeps_a_future_mtime_with_a_real_ctime(root, repo, grace):
+    entry = _tree(root / "entry")
+    _future_dated(entry / "newest.sqlite3")
+    reports, outcomes = _run([root], repo, older_than=0, grace=grace)
+    assert _owners(reports) == {"entry": sweep.GRACE}
+    assert outcomes == []
+    assert entry.is_dir()
 
 
 def test_retirement_requires_process_completion_attestation(root, repo):
