@@ -283,7 +283,7 @@ cs-toolkit then went from kit `1eef1331` to `15ad0f7f` (in-parallel-oy/cs-toolki
 `kit-manifest.json` records that `kit_commit`). That is an untagged `main` commit after the first tag, `2026-12-23` at
 `43c6f743`, which the operator had chosen on 2026-12-21; the pull request's body gives the reason, #1625's cleanup of future-dated rounds.
 
-▶ Next: none until the operator names the next upgrade. D5 in the Whole-kit plan cuts a tag when one is about to run.
+▶ Next: none until the operator names the next upgrade. D5 in the Whole-kit plan cuts a tag when one is about to run and when a fragment marked breaking lands, as `changelog.d/step-3d-group-stop-lows.md` is.
 
 ### Lite install profile
 
@@ -384,7 +384,7 @@ checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [to
 2026-12-09), so the record route's backfill runs are made from that checkout; the tracked value stays `[]`.
 
 ▶ Next: the record route's standing `post-merge-systemize backfill` and `recorded` search, due by 2027-01-05 (status above). In the order the operator chose on 2026-12-09, step 5a's budget half (`config/kit-doc-budgets.yaml`)
-and the first tag (D5, step 6a; `2026-12-23`, cut that day) are done, and so is step 3e's triage half (#1171 stays open); next is step 3d's Git half, #1526 and then #1499. Not in that order yet:
+and the first tag (D5, step 6a; `2026-12-23`, cut that day) are done, and so is step 3e's triage half (#1171 stays open); next is step 3d's Git half, #1526 and #1499. Not in that order yet:
 step 6a's export (#18), and
 step 5a's evidence companions, a workflow per pull request. Step 8's ruling 1 was due
 for revisit with the D3 judgement; as of 2026-12-18 it had not been revisited. The plan's *Status and re-assessment on

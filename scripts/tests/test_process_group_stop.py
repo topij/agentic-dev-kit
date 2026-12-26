@@ -3,7 +3,7 @@
 A group's id is its leader's pid, safe to signal or probe only while the leader is
 unreaped. The real-process tests below hold a leader unreaped the way the engines do
 and check the stop against real signals; the rest pin the EPERM rule, the two
-member readers, and that no moved engine calls `os.killpg` itself.
+member readers, and that no moved engine signals a group itself.
 """
 
 from __future__ import annotations
@@ -657,7 +657,7 @@ def test_a_kqueue_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch, where
         sr.exited_unreaped(os.getpid(), 1)
 
 
-# ------------------------------------------------------------ the one killpg
+# ------------------------------------------- the one killpg, and no os.kill of a group
 
 
 def _killpg_references(tree: ast.AST) -> list[int]:
@@ -674,7 +674,8 @@ def _names(node: ast.AST, name: str) -> bool:
 
 
 def _kill_references(tree: ast.AST) -> list[tuple[str, str]]:
-    """Each mention of a `kill` that takes a pid, as (enclosing function, its source).
+    """Each mention of a `kill` that may take a pid, as (enclosing function, its
+    `ast.unparse` text), in source order.
 
     `os.kill` signals a group when its pid is 0 or negative, which only a positive
     literal rules out by itself. So every form `_names` matches counts, on any receiver,
@@ -706,14 +707,14 @@ def _kill_references(tree: ast.AST) -> list[tuple[str, str]]:
     return found
 
 
-# Every `os.kill` in a moved engine, in source order, by the function it is in and its
-# exact text. Each pid was read by hand to name a single process:
+# What `_kill_references` returns for each moved engine that has any: a pair for each
+# call, in source order. Each pid was read by hand to name a single process:
 # - launch_lane.py: the pids `ps` or `/proc` listed for the launch's nonce.
 REVIEWED_KILLS = {"launch_lane.py": [("signal_current_lineage", "os.kill(pid, signum)")]}
 
 
 @pytest.mark.parametrize("site", MOVED_SITES)
-def test_a_moved_engine_never_calls_killpg_itself(site) -> None:
+def test_a_moved_engine_never_signals_a_group_itself(site) -> None:
     path = ENGINE_DIR / site
     # This file ships with the runner; `review_eval.py` is repo-only, so an
     # adopter's tree lacks it. An absent file calls nothing, so
@@ -723,14 +724,15 @@ def test_a_moved_engine_never_calls_killpg_itself(site) -> None:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     assert _killpg_references(tree) == [], f"{site} names killpg; stop a group through subprocess_runner"
     assert _kill_references(tree) == REVIEWED_KILLS.get(site, []), \
-        f"{site} calls os.kill where REVIEWED_KILLS does not say its pid names one process"
+        f"{site}: each mention of `kill` that may take a pid needs a REVIEWED_KILLS pair, and each pair a mention"
 
 
-def test_reconcile_sessions_never_names_killpg() -> None:
+def test_reconcile_sessions_never_names_killpg_or_os_kill() -> None:
     """Its Python is embedded in shell, which `ast` cannot parse, so the whole text is read.
 
-    A word match, not a parse: a comment naming `killpg` fails this too, which is
-    the safe side.
+    A text match, not a parse. A comment naming `killpg` fails it too, and so does any
+    `os.kill`, whatever its pid. `REVIEWED_KILLS` does not reach it, and it sees neither
+    `kill` imported by name nor `getattr(os, "kill")`.
     """
     text = (ENGINE_DIR / "reconcile_sessions.sh").read_text(encoding="utf-8")
     for name in ("killpg", "os.kill"):
@@ -757,7 +759,7 @@ def test_the_guard_sees_each_spelling_of_killpg(source) -> None:
 @pytest.mark.parametrize("source", [
     "os.kill(-5, 9)", "os.kill(0, 9)", "os.kill(pid, 9)", "os.kill(pid=-5, sig=9)", "k = os.kill", "o.kill(-5, 9)",
     "k = o.kill", 'getattr(os, "kill")(-5, 9)', 'os.__dict__["kill"](-5, 9)', "from os import kill",
-    "from os import *", "posix.kill(-5, 9)", "kill(-5, 9)", "os.kill(5, os.kill(-5, 9))",
+    "from os import *", "posix.kill(-5, 9)", "kill(-5, 9)", "os.kill(5, os.kill(-5, 9))", "helper(os.kill(-5, 9)).kill()",
 ])
 def test_the_guard_sees_each_spelling_of_a_kill_that_may_name_a_group(source) -> None:
     assert _kill_references(ast.parse(source))

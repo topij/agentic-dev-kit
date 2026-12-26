@@ -1375,7 +1375,7 @@ def test_a_timed_out_client_whose_group_cannot_be_shown_stopped_names_it(tmp_pat
                               timeout=1, log_dir=tmp_path, name="timed")
     pgid = held_pid(registry)
     assert invocation["timed_out"] and invocation["returncode"] is None
-    # macOS refuses the SIGKILL, the group being zombies by then, and the row says so too.
+    # macOS can refuse the SIGKILL, the group being zombies by then; the row then says so.
     named = f"timed out after 1s, and the client's process group {pgid} could not be shown stopped"
     assert invocation["error"] in (named, f"{named}; a signal to the group was refused")
     assert rs.invocation_ok(invocation) == invocation["error"]
@@ -1395,6 +1395,21 @@ def test_a_stop_that_was_refused_a_signal_says_so_in_the_row(tmp_path, monkeypat
     assert invocation["error"] == named + ("; a signal to the group was refused" if denied else "")
     assert invocation["returncode"] is None
     assert rs.stop_live_children(grace=5) == []
+
+
+def test_a_refused_signal_goes_unsaid_once_the_group_is_settled(tmp_path, monkeypatch, registry):
+    real = rs.stop_group
+
+    def refused_yet_stopped(pgid, grace):
+        assert real(pgid, grace=grace).stopped
+        return rs.GroupStop(stopped=True, denied=True)
+
+    monkeypatch.setattr(rs, "stop_group", refused_yet_stopped)
+    invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=1, log_dir=tmp_path, name="settled")
+    assert invocation["timed_out"] and invocation["returncode"] is not None
+    assert "refused" not in (invocation["error"] or "")
+    assert not registry
 
 
 def test_a_client_that_leaves_its_input_unread_does_not_break_its_writer(tmp_path, monkeypatch, registry):
