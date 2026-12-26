@@ -279,9 +279,11 @@ contains `dd51941b`, and dropped CodeRabbit as a configured reviewer (in-paralle
 #1301's no-bot wording.
 **Owner:** #1116, #990, #1282.
 
-▶ Next: cs-toolkit's next upgrade, by `upgrade.md`, to the first tag, `2026-12-23` at `43c6f743` (D5 in the Whole-kit plan; the operator's
-choice on 2026-12-21). It runs from the `kit_commit` in cs-toolkit's own `kit-manifest.json` when the upgrade starts;
-read on 2026-12-21, the manifest at cs-toolkit commit `dcd0ec399` records `1eef1331`. #1355 stays open.
+cs-toolkit then went from kit `1eef1331` to `15ad0f7f` (in-parallel-oy/cs-toolkit#3440, merged 2026-12-25 as `d53330c8`, whose
+`kit-manifest.json` records that `kit_commit`). That is an untagged `main` commit after the first tag, `2026-12-23` at
+`43c6f743`, which the operator had chosen on 2026-12-21; the pull request's body gives the reason, #1625's cleanup of future-dated rounds.
+
+▶ Next: none until the operator names the next upgrade. D5 in the Whole-kit plan cuts a tag when one is about to run.
 
 ### Lite install profile
 
@@ -348,12 +350,12 @@ Step 3d: every site #1508 named now stops its group through
 onto it, #1519 moved `launch_lane.py`, and PR #1528 moved `runtime_smoke.py` with an
 explicit claim per registered group (#1517). #1531 moved `reconcile_sessions.sh` and pinned
 `review_eval.py`'s group SIGKILL (#1508's comment of 2026-11-26). PR #1528 took the
-runner's carried LOWs except the unprobed `/proc` zombie-leader note, which
-`group_has_live_member`'s docstring records. #1532 has the `/proc` observer report unknown on a `hidepid`
+runner's carried LOWs except the `/proc` zombie-leader note, which was #1591's. #1532 has the `/proc` observer report unknown on a `hidepid`
 mount and on an unreadable `stat` (#1520), and confirm an empty answer with a second
 listing (#1529), tested against a stubbed `/proc` only. #1520 stays open for its run on
 a Linux host with `/proc` mounted `hidepid=2`, which a macOS checkout cannot do. The
-process-group half's other remainder is #1591, #1592 and #1601; the Git half's is #1526 and #1499. The watcher (`_gh`),
+rest of the process-group half was #1591, #1592 and #1601, repaired in one pull request; the Git half's
+remainder is #1526 and #1499. The watcher (`_gh`),
 `session_cleanup.py`'s `git()`, `sweep_scratch.py`'s Git calls,
 `archive_plan_sessions.py`'s recovery-hint reads, `review_eval.py`'s Git calls and
 `_run_engine`, `kit_doctor.py`'s `_git_run`, and `lib/triage/`'s `git_output`, sweep
@@ -382,7 +384,7 @@ checkout's untracked `config/dev-model.local.yaml` carries `operator_logins: [to
 2026-12-09), so the record route's backfill runs are made from that checkout; the tracked value stays `[]`.
 
 ▶ Next: the record route's standing `post-merge-systemize backfill` and `recorded` search, due by 2027-01-05 (status above). In the order the operator chose on 2026-12-09, step 5a's budget half (`config/kit-doc-budgets.yaml`)
-and the first tag (D5, step 6a; `2026-12-23`, cut that day) are done, and so is step 3e's triage half (#1171 stays open); next is step 3d's remainder above. Not in that order yet:
+and the first tag (D5, step 6a; `2026-12-23`, cut that day) are done, and so is step 3e's triage half (#1171 stays open); next is step 3d's Git half, #1526 and then #1499. Not in that order yet:
 step 6a's export (#18), and
 step 5a's evidence companions, a workflow per pull request. Step 8's ruling 1 was due
 for revisit with the D3 judgement; as of 2026-12-18 it had not been revisited. The plan's *Status and re-assessment on

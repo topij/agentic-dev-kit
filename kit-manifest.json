@@ -282,7 +282,7 @@
     },
     "scripts/launch_lane.py": {
       "role": "engine",
-      "sha256": "d3fbb75fa9cd7683ac6c880cd9fc6a5f308f1af419d9291eec63bbc1a949c48d"
+      "sha256": "6c2a71cf85ab88db0b5060f68764ae49e0bead2337ce3cdafdfdfd23112f6e32"
     },
     "scripts/lib/adapter_templates/claude/adopt.md": {
       "role": "template",
@@ -507,7 +507,7 @@
         "scripts/sweep_scratch.py"
       ],
       "role": "engine",
-      "sha256": "ed41bff433f1f92a77aa91e54700f3cce7153880e8b6023475638203cf4bf52e"
+      "sha256": "7839e9b1af7f110a5cce66d364765b218791a64cb54579637c3a61d144960b13"
     },
     "scripts/lib/systemize/__init__.py": {
       "role": "engine",
@@ -751,7 +751,7 @@
     },
     "scripts/review_eval.py": {
       "role": "repo-only",
-      "sha256": "a084b60d3eeea729553bc22321088ebe7cac766c0fcb30c89c3be84916a0c05e"
+      "sha256": "4108aec9ae6aacea4a0670059b62e2b50d41824673c0769520d29402b07b64be"
     },
     "scripts/run_installed_tests.py": {
       "role": "engine",
@@ -759,7 +759,7 @@
     },
     "scripts/runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "595fd5b0ba5a9a2a21ac07cb75990abaac78fc5b37e1d7a2c8335272adb856a3"
+      "sha256": "cab0be6e04e559685845bfc5f46c463f97a25590a7455b291613b9dbead462c7"
     },
     "scripts/session_cleanup.py": {
       "role": "engine",
@@ -935,7 +935,7 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "9c14f795b1a735722f054aaeb92524b7617556e0c42cd61b1fe4e28a554e0625"
+      "sha256": "69010d916ca3a04e67e345a6b8756da965361843f74fcc008e1eb4a499a7ea73"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
@@ -959,7 +959,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "3c531b92be98ee0523356571e953a76b1087deccad44c77fed1f50a6ac1ce114"
+      "sha256": "236844718df5974387892d52b3fdba0e5c5c57540e1cf8d54e06b0a087e2251a"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",
