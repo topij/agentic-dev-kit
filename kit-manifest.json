@@ -935,7 +935,7 @@
     },
     "scripts/tests/test_process_group_stop.py": {
       "role": "test",
-      "sha256": "ef4cd8feb9b448e359ee089522854f21bf374b5632a2db0aaafadc2c2ce6ce3a"
+      "sha256": "1fa92ec1461d7733529690b8132c0f1f61d0df3a8a4d688b6065c1a9372adec8"
     },
     "scripts/tests/test_reconcile_sessions.py": {
       "role": "test",
@@ -959,7 +959,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "b0152fd83352cee13056697df97d383e9e0787af64bd7d22ca5fd684358a3c24"
+      "sha256": "c625a0f58f00bb77251a2ad4438b3251f164f759102c34e171515dfbb9b83049"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",

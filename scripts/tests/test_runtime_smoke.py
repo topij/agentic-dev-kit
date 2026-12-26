@@ -1400,11 +1400,11 @@ def test_a_stop_that_was_refused_a_signal_says_so_in_the_row(tmp_path, monkeypat
 def test_a_refused_signal_goes_unsaid_once_the_group_is_settled(tmp_path, monkeypatch, registry):
     real = rs.stop_group
 
-    def refused_yet_stopped(pgid, grace):
+    def refused_then_settled(pgid, grace):
         assert real(pgid, grace=grace).stopped
-        return rs.GroupStop(stopped=True, denied=True)
+        return rs.GroupStop(stopped=False, denied=True)
 
-    monkeypatch.setattr(rs, "stop_group", refused_yet_stopped)
+    monkeypatch.setattr(rs, "stop_group", refused_then_settled)
     invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=1, log_dir=tmp_path, name="settled")
     assert invocation["timed_out"] and invocation["returncode"] is not None

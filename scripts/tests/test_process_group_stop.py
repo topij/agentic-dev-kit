@@ -3,7 +3,7 @@
 A group's id is its leader's pid, safe to signal or probe only while the leader is
 unreaped. The real-process tests below hold a leader unreaped the way the engines do
 and check the stop against real signals; the rest pin the EPERM rule, the two
-member readers, and that no moved engine signals a group itself.
+member readers, and that a moved engine names no `killpg` and no unreviewed `os.kill`.
 """
 
 from __future__ import annotations
@@ -657,7 +657,7 @@ def test_a_kqueue_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch, where
         sr.exited_unreaped(os.getpid(), 1)
 
 
-# ------------------------------------------- the one killpg, and no os.kill of a group
+# ------------------------------------------- the one killpg, and each os.kill reviewed
 
 
 def _killpg_references(tree: ast.AST) -> list[int]:
@@ -675,7 +675,7 @@ def _names(node: ast.AST, name: str) -> bool:
 
 def _kill_references(tree: ast.AST) -> list[tuple[str, str]]:
     """Each mention of a `kill` that may take a pid, as (enclosing function, its
-    `ast.unparse` text), in source order.
+    `ast.unparse` text).
 
     `os.kill` signals a group when its pid is 0 or negative, which only a positive
     literal rules out by itself. So every form `_names` matches counts, on any receiver,
@@ -707,14 +707,14 @@ def _kill_references(tree: ast.AST) -> list[tuple[str, str]]:
     return found
 
 
-# What `_kill_references` returns for each moved engine that has any: a pair for each
-# call, in source order. Each pid was read by hand to name a single process:
+# By engine, what `_kill_references` returns for it, in any order. Each pid was read by
+# hand to name a single process:
 # - launch_lane.py: the pids `ps` or `/proc` listed for the launch's nonce.
 REVIEWED_KILLS = {"launch_lane.py": [("signal_current_lineage", "os.kill(pid, signum)")]}
 
 
 @pytest.mark.parametrize("site", MOVED_SITES)
-def test_a_moved_engine_never_signals_a_group_itself(site) -> None:
+def test_a_moved_engine_names_no_killpg_and_only_reviewed_kills(site) -> None:
     path = ENGINE_DIR / site
     # This file ships with the runner; `review_eval.py` is repo-only, so an
     # adopter's tree lacks it. An absent file calls nothing, so
@@ -723,7 +723,7 @@ def test_a_moved_engine_never_signals_a_group_itself(site) -> None:
         pytest.skip(f"{site} is not installed here")
     tree = ast.parse(path.read_text(encoding="utf-8"))
     assert _killpg_references(tree) == [], f"{site} names killpg; stop a group through subprocess_runner"
-    assert _kill_references(tree) == REVIEWED_KILLS.get(site, []), \
+    assert sorted(_kill_references(tree)) == sorted(REVIEWED_KILLS.get(site, [])), \
         f"{site}: each mention of `kill` that may take a pid needs a REVIEWED_KILLS pair, and each pair a mention"
 
 

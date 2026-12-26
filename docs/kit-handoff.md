@@ -283,7 +283,7 @@ cs-toolkit then went from kit `1eef1331` to `15ad0f7f` (in-parallel-oy/cs-toolki
 `kit-manifest.json` records that `kit_commit`). That is an untagged `main` commit after the first tag, `2026-12-23` at
 `43c6f743`, which the operator had chosen on 2026-12-21; the pull request's body gives the reason, #1625's cleanup of future-dated rounds.
 
-▶ Next: none until the operator names the next upgrade. D5 in the Whole-kit plan cuts a tag when one is about to run and when a fragment marked breaking lands, as `changelog.d/step-3d-group-stop-lows.md` is.
+▶ Next: cut the calendar-named tag D5 in the Whole-kit plan calls for, on the `main` commit that added `changelog.d/step-3d-group-stop-lows.md`, a fragment marked breaking, unless a later tag holds it. No upgrade is due until the operator names one.
 
 ### Lite install profile
 

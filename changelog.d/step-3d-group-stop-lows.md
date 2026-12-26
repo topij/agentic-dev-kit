@@ -11,13 +11,13 @@ BREAKING (gate semantics and report text, #1591, #1592, #1601). Refresh
   for it, and sends SIGKILL if it outlives SIGTERM's grace. `launch_lane.py` fails the
   launch and stops it, as for any other member left behind. A zombie of that
   group whose `stat` has no thread count raises `GroupObserverUnavailable`, unless
-  another member is seen running first; a test that stubs `/proc` must give its zombies
+  another member is running; a test that stubs `/proc` must give its zombies
   all the fields up to the 20th.
 - `test_process_group_stop.py`'s guard now also refuses, in the Python engines it
   covers, the string `"killpg"` and an `os.kill` whose pid is not a positive literal, in
   the spellings its tests list. If you signal a single process from one of those
-  engines, add a pair for each call to `REVIEWED_KILLS`, in source order: its function,
-  and the call as `ast.unparse` prints it. `reconcile_sessions.sh` is read as text: any
+  engines, add it to `REVIEWED_KILLS` in that file, whose comment gives the form;
+  `lib/subprocess_runner.py` itself takes no entry. `reconcile_sessions.sh` is read as text: any
   `os.kill` in it fails, `REVIEWED_KILLS` does not apply, and other spellings are not
   seen.
 - A `runtime_smoke.py` row whose group was not shown stopped after a refused signal
