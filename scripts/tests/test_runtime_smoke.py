@@ -1126,7 +1126,7 @@ def test_a_completed_runs_final_stop_that_raises_leaves_the_exit_status_to_the_r
     """#1597's adversarial F2: the record is published, so a failure in the final stop is
     reported and never turns a completed run into an aborted one."""
     def raising_stop():
-        raise RuntimeError("boom")
+        raise RuntimeError("boom\n")
 
     _completing_run(monkeypatch, exit_status=exit_status)
     monkeypatch.setattr(rs, "stop_live_children", raising_stop)
@@ -1134,6 +1134,27 @@ def test_a_completed_runs_final_stop_that_raises_leaves_the_exit_status_to_the_r
     captured = capsys.readouterr()
     assert captured.err == "runtime_smoke: completed; the final stop failed: RuntimeError: boom\n"
     assert "record: " in captured.out
+
+
+@pytest.mark.parametrize("raised, account", [
+    (KeyboardInterrupt(), "interrupted"),
+    (ValueError("broke\nhere"), "failed: ValueError: broke here"),
+], ids=["interrupt", "failure"])
+def test_an_abort_whose_stop_raises_still_exits_aborted_and_names_the_failure(
+        tmp_path, monkeypatch, capsys, registry, raised, account):
+    """#1601: the stop's failure is part of the abort's one line, not a traceback over it."""
+    def fail():
+        raise raised
+
+    def raising_stop():
+        raise RuntimeError("boom\nand more")
+
+    _completing_run(monkeypatch, fail)
+    monkeypatch.setattr(rs, "stop_live_children", raising_stop)
+    assert _main(tmp_path) == rs.EXIT_ABORTED
+    assert capsys.readouterr().err == (
+        f"runtime_smoke: {account}; the stop failed, so clients may still be running: "
+        "RuntimeError: boom and more; no record was written to --out\n")
 
 
 def test_a_signal_during_a_completed_runs_stop_does_not_cut_it_short(tmp_path, monkeypatch, registry):
@@ -1354,12 +1375,74 @@ def test_a_timed_out_client_whose_group_cannot_be_shown_stopped_names_it(tmp_pat
                               timeout=1, log_dir=tmp_path, name="timed")
     pgid = held_pid(registry)
     assert invocation["timed_out"] and invocation["returncode"] is None
-    assert invocation["error"] == f"timed out after 1s, and the client's process group {pgid} could not be shown stopped"
+    # macOS can refuse the SIGKILL, the group being zombies by then; the row then says so.
+    named = f"timed out after 1s, and the client's process group {pgid} could not be shown stopped"
+    assert invocation["error"] in (named, f"{named}; a signal to the group was refused")
     assert rs.invocation_ok(invocation) == invocation["error"]
     monkeypatch.setattr(rs, "group_has_live_member", real)
     monkeypatch.setattr(runner, "group_has_live_member", real)
     assert rs.stop_live_children(grace=1) == []
     assert not registry
+
+
+@pytest.mark.parametrize("denied", [True, False])
+def test_a_stop_that_was_refused_a_signal_says_so_in_the_row(tmp_path, monkeypatch, registry, denied):
+    """#1592: a stop that was refused a signal reads apart from one whose signals all went out."""
+    monkeypatch.setattr(rs, "stop_group", lambda _pgid, grace: rs.GroupStop(stopped=False, denied=denied))
+    invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=1, log_dir=tmp_path, name="refused")
+    named = f"timed out after 1s, and the client's process group {held_pid(registry)} could not be shown stopped"
+    assert invocation["error"] == named + ("; a signal to the group was refused" if denied else "")
+    assert invocation["returncode"] is None
+    assert rs.stop_live_children(grace=5) == []
+
+
+def test_a_refused_signal_goes_unsaid_once_the_group_is_settled(tmp_path, monkeypatch, registry):
+    real = rs.stop_group
+
+    def refused_then_settled(pgid, grace):
+        assert real(pgid, grace=grace).stopped
+        return rs.GroupStop(stopped=False, denied=True)
+
+    monkeypatch.setattr(rs, "stop_group", refused_then_settled)
+    invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
+                              timeout=1, log_dir=tmp_path, name="settled")
+    assert invocation["timed_out"] and invocation["returncode"] is not None
+    assert "refused" not in (invocation["error"] or "")
+    assert not registry
+
+
+def test_a_client_that_leaves_its_input_unread_does_not_break_its_writer(tmp_path, monkeypatch, registry):
+    """#1592: the input is larger than a pipe holds, so the write is still under way when
+    the client exits and closes the pipe."""
+    escaped, writers = [], []
+
+    class Recorded(threading.Thread):
+        def start(self):
+            writers.append(self)
+            super().start()
+
+    monkeypatch.setattr(threading, "excepthook", escaped.append)
+    monkeypatch.setattr(rs.threading, "Thread", Recorded)
+    invocation = rs.run_child(["bash", "-c", "exit 0"], cwd=tmp_path, env=dict(os.environ),
+                              stdin_text="x" * (4 << 20), timeout=30, log_dir=tmp_path, name="unread")
+    (writer,) = writers
+    writer.join(15)
+    assert not writer.is_alive() and not escaped
+    assert rs.invocation_ok(invocation) is None
+
+
+@pytest.mark.parametrize("size", [1, 4 << 20], ids=["fails-at-close", "fails-at-write"])
+def test_feeding_a_client_that_is_gone_raises_nothing(size):
+    """A short input sits in the stream's buffer, so it is `close` that meets the closed pipe."""
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    stream = os.fdopen(write_end, "wb")
+    try:
+        rs._feed(stream, b"x" * size)
+    except BrokenPipeError:
+        pytest.fail("the closed pipe escaped the writer")
+    assert stream.closed
 
 
 def test_one_groups_signal_error_does_not_leave_the_others_unsignalled(monkeypatch, registry):

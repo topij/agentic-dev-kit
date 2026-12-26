@@ -103,9 +103,8 @@ run is interrupted, fails or completes. An interrupt is SIGINT, SIGTERM or SIGHU
 runner inherited ignored. Once the run's own stop has begun, no further signal cuts it
 short; a signal that lands during a client's timeout stop interrupts that stop instead,
 and the group, still registered, is the run's stop to finish. Whichever way the run
-ends, stderr names any group that outlived even SIGKILL; after a completed run the
-record is already published, so that stop never changes the exit status, even when it
-fails. A group the
+ends, stderr names any group that outlived even SIGKILL, or says that the stop itself
+failed; neither changes the exit status. A group the
 runner cannot observe (its process listing fails, say) is stopped the same way, as if
 it still had a member, and its row records the error rather than ending the run; the
 group stays registered, so the run's final stop reaches it again. Once its
@@ -119,9 +118,9 @@ statements after it, which then runs outside the runner's reach and its timeout.
 
 Exit status: 0 every row passed; 1 a row failed; 3 no row failed and at least one did
 not run; 2 refused before any client started; 4 interrupted, or failed on its own
-account, after stopping every client group it was running that SIGKILL could end.
-Stderr, where it can be written, names any group that outlived SIGKILL and says whether
-a record reached `--out`.
+account. Before exiting 4 the run stops the client groups it was running, but the status
+does not say that they all stopped: stderr, where it can be written, names any group that
+outlived SIGKILL, or a stop that failed, and says whether a record reached `--out`.
 """
 
 from __future__ import annotations
@@ -414,6 +413,10 @@ def run_child(
     The outcome is returned rather than raised: a hung or failed client, or a group
     the observer cannot answer for, is a row result, not a harness crash. Ownership of
     the group is the registry's contract, beside `_LIVE_GROUPS`.
+
+    `returncode` is None when the client did not start, or when its group was not shown
+    stopped before this returned; `error` is set in both. In the second case the leader
+    is held unreaped, exited or not, and only reaping it would record its exit status.
     """
     stdout_path = log_dir / f"{name}.stdout"
     stderr_path = log_dir / f"{name}.stderr"
@@ -422,6 +425,7 @@ def run_child(
     outlived = False
     returncode: int | None = None
     error: str | None = None
+    stop: GroupStop | None = None
     with stdout_path.open("wb") as out, stderr_path.open("wb") as err:
         process: subprocess.Popen | None = None
         # Started and registered under the lock the stop takes, so a client either
@@ -469,7 +473,7 @@ def run_child(
                     # A client that cannot be watched is stopped too: the stop counts
                     # a group it cannot observe as live, and escalates.
                     timed_out = error is None and not exited
-                    _stop_group(process)
+                    stop = _stop_group(process)
             finally:
                 # Release first, so no later step can leave a group nobody reaps. A
                 # group an interrupt caught mid-stop, or one that cannot be observed,
@@ -488,6 +492,9 @@ def run_child(
                 # exit status. The row names the group.
                 timed = f"timed out after {timeout}s, and " if timed_out else ""
                 error = f"{timed}the client's process group {process.pid} could not be shown stopped"
+            if returncode is None and stop is not None and stop.denied:
+                # EPERM: SIGTERM's own, or SIGKILL's after SIGTERM's grace ran out.
+                error = f"{error}; a signal to the group was refused"
     stderr_lines = [line for line in _read_text(stderr_path).splitlines() if line.strip()]
     return {
         "name": name,
@@ -2502,12 +2509,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_REFUSED
     except KeyboardInterrupt:
         _INTERRUPTED = True  # first, before any call: no signal may cut the stop short
-        _report(f"interrupted; {stopped(stop_live_children())}; {left_at(args.out)}")
+        _report(f"interrupted; {_abort_stop()}; {left_at(args.out)}")
         return EXIT_ABORTED
     except Exception as exc:  # the runner's own failure is never a row result
         _INTERRUPTED = True  # first, before any call: no signal may cut the stop short
         failure = f"{type(exc).__name__}: {exc}"
-        _report(f"failed: {failure}; {stopped(stop_live_children())}; {left_at(args.out)}")
+        _report(f"failed: {failure}; {_abort_stop()}; {left_at(args.out)}")
         return EXIT_ABORTED
     finally:
         restore_interrupts(previous)
@@ -2550,8 +2557,23 @@ def _silence(fd: int) -> None:
 
 
 def _report(message: str) -> None:
-    """A run's word on stderr: why it was refused, interrupted or failed, or what outlived it."""
-    _emit(f"runtime_smoke: {message}", stderr=True)
+    """A run's word on stderr: why it was refused, interrupted or failed, or what outlived it.
+
+    One line, whatever an exception's own text holds.
+    """
+    _emit(f"runtime_smoke: {flatten(message)}", stderr=True)
+
+
+def _abort_stop() -> str:
+    """Stop every client of a run that did not finish, and give the stop's account.
+
+    A stop that raises is the account, not an exception: it would replace the abort's
+    exit status and its one line on stderr (#1601).
+    """
+    try:
+        return stopped(stop_live_children())
+    except Exception as exc:
+        return f"the stop failed, so clients may still be running: {type(exc).__name__}: {exc}"
 
 
 def stopped(survivors: list[int]) -> str:

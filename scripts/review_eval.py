@@ -513,6 +513,8 @@ def _write_all(stream: Any, text: str) -> None:
 def _kill_group(pgid: int) -> None:
     # A group already gone, or one only `EPERM` answers, is left as it is, as before
     # the move: `_run_lens`'s `LensEscaped` check is what notices a member left.
+    # `signal_group` refuses an id below 2 with `ValueError`; this one is the pid of a
+    # child `Popen` started, which is never 0, nor 1, init's.
     signal_group(pgid, signal.SIGKILL)
 
 

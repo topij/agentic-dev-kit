@@ -974,7 +974,7 @@ that wrote this document, taking the recommendation given for each, except D4: i
 - **3d. One runner for `git` and `gh`, one process-group stop** `[M · mixed · local]`.
   A shared module with a timeout, error translation and one `GIT_*` policy, adopted an
   engine at a time. `launch_lane.py`'s group stop becomes the shared one.
-  **Tickets:** #1219, #1499, #1520, #1526, #1591, #1592, #1601.
+  **Tickets:** #1219, #1499, #1520, #1526.
 - **3e. One fence scanner** `[S · standard · cloud]`. Per D6: one stdlib scanner under
   `scripts/lib/`, used by `archive_plan_sessions.py`, `review_eval.py`,
   `lib/systemize/normalize.py`, `lib/triage/inbox.py` and `lib/triage/model.py`. Covers
