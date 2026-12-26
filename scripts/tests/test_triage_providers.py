@@ -1458,25 +1458,27 @@ def test_tracker_payload_matches_relaxes_only_an_escaped_bracket_outside_code(ap
 
 
 @pytest.mark.parametrize("approved, observed, matches", [
-    # An item whose text opens a fence is still a list item, and the list after the
-    # fence is still a list; the code between them stays exact.
-    ("p\n- ```\n  - x\n  ```\n- [y]", "p\n\n* ```\n  - x\n  ```\n* \\[y\\]", True),
-    ("- ```\n  - x\n  ```", "* ```\n  * x\n  ```", False),
-    ("- ```\n  a\n\n  [x]\n\n  b\n  ```", "* ```\n  a\n\n  \\[x\\]\n\n  b\n  ```", False),
-    ("1. ```\n   - x\n   ```\n- y", "1. ```\n   - x\n   ```\n* y", True),
-    # A line left of the item's text ends its fence.
-    ("- ```\n  x\ny\n- z", "* ```\n  x\ny\n* z", True),
-    # A backtick in a backtick fence's info string opens nothing.
-    ("``` a`b\n- x", "``` a`b\n* x", True),
-    ("~~~ a`b\n- x", "~~~ a`b\n* x", False),
-    # A CRLF body's closing fence closes.
-    ("```\r\n- x\r\n```\r\n- y", "```\r\n- x\r\n```\r\n* y", True),
-    ("```\r\n- x\r\n```\r\n- y", "```\r\n* x\r\n```\r\n- y", False),
-    # Comments are not modelled: a fence inside one still keeps its lines exact.
+    # List markers are not read: the line that would close an item's fence opens one,
+    # so what follows it stays exact, and a line inside it is compared as text.
+    ("- ```\n  x\n  ```\n- y", "- ```\n  x\n  ```\n* y", False),
+    ("- ```\n  - x\n  ```", "* ```\n  * x\n  ```", True),
+    # A code change an ordered marker inside a paragraph must not hide (#1628's F4).
+    ("Steps.\n2. ```\n   ```\n- a", "Steps.\n2. ```\n   ```\n* a", False),
+    # Comments are not read: a fence inside one still keeps its lines exact.
     ("<!--\n```\n- x\n```\n-->", "<!--\n```\n* x\n```\n-->", False),
     ("<!--\n- x\n-->", "<!--\n* x\n-->", True),
+    # A backtick in a backtick fence's info string does not stop it opening, nor does
+    # such a line close one.
+    ("``` a`b\n- x\n```\n- y", "``` a`b\n* x\n```\n- y", False),
+    ("``` a`b\n- x\n```\n- y", "``` a`b\n- x\n```\n* y", True),
+    ("```\n``` a`b\n- x", "```\n``` a`b\n* x", False),
+    ("~~~ a`b\n- x", "~~~ a`b\n* x", False),
+    # Any whitespace may follow a closing fence, a CRLF body's `\r` included.
+    ("```\r\n- x\r\n```\r\n- y", "```\r\n- x\r\n```\r\n* y", True),
+    ("```\r\n- x\r\n```\r\n- y", "```\r\n* x\r\n```\r\n- y", False),
+    ("```\n- x\n``` \u00a0\n- y", "```\n- x\n``` \u00a0\n* y", True),
 ])
-def test_tracker_payload_matches_reads_fences_through_the_shared_scanner(approved, observed, matches):
+def test_tracker_payload_matches_reads_fences_as_before_the_shared_scanner(approved, observed, matches):
     def payload(body):
         return {"title": "t", "body": body, "project": "p", "labels": ["x"]}
     assert tracker_payload_matches(payload(observed), payload(approved)) is matches

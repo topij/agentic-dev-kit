@@ -843,18 +843,20 @@ def test_an_inbox_reads_and_sweeps_as_the_engine_before_the_shared_scanner_did(e
     assert archive == b"# Archive\n\n" + heading + entries[0]
 
 
-@pytest.mark.parametrize("fence", [
-    b"- ```\n  make test\n  ```\n",
-    b"1. ~~~\n   make test\n   ~~~\n",
-    b"- ```\n  never closed\n",
-])
-def test_an_entry_after_a_list_items_fence_is_its_own_candidate(fence: bytes) -> None:
-    """The closing line of a fence opened behind a list marker was read as an opener,
-    so the next entry was swallowed into the one before it (#1171)."""
-    first = b"- **First.** steps:\n" + fence
-    second = b"- **Second.** x\n"
-    raw = b"# Log\n\n## 2026-01-02\n\n" + first + second
-    assert [candidate.raw for candidate in parse(raw)] == [first, second]
+def test_a_list_items_fence_reads_and_sweeps_as_the_engine_before_the_shared_scanner_did() -> None:
+    """The closing line of a fence behind a list marker is read as an opener, so what
+    follows it is hidden. That is not how CommonMark reads it, but a saved session
+    is checked by this same reading (#837): 15ad0f7f put the swept entry at the end of
+    this archive, past the heading its reading hid. Captured by running that commit."""
+    blocks = b"- **First.** steps:\n- ```\n  make test\n  ```\n- **Second.** x\n"
+    assert [candidate.raw for candidate in parse(b"## 2026-01-02\n\n" + blocks)] == [blocks]
+    raw = b"# Log\n\n## 2026-01-02\n\n- **Swept.** x\n\n- **Kept.** y\n"
+    archive = (
+        b"# Archive\n\n## 2026-01-02\n\n- **Old.** steps:\n- ```\n  make test\n  ```\n\n"
+        b"## 2026-01-01\n\n- **Older.** z\n"
+    )
+    assert render_sweep(raw, archive, parse(raw), _render_sweep_state(archived=["TRI-01"]), b"") == (
+        b"# Log\n\n## 2026-01-02\n\n- **Kept.** y\n", archive + b"\n- **Swept.** x\n")
 
 
 def test_an_inbox_that_is_not_utf8_keeps_its_offsets() -> None:

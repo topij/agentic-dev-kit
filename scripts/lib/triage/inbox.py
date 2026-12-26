@@ -52,12 +52,13 @@ def _inline_literal(value: Any) -> str:
 def _markdown_mask(raw: bytes) -> bytes:
     """Blank fenced and inline code while preserving byte offsets and newlines.
 
-    `markdown_fences` says which lines are fenced. Comments are not modelled, so an
-    entry inside one, or after one left open, is still read.
+    `markdown_fences` says which lines are fenced. It reads neither comments nor list
+    markers here. Saved sessions are checked by reading their inbox again and rendering
+    their sweep again, so a different reading would refuse one an older engine left (#837).
     """
     masked = bytearray(raw)
     offset = 0
-    scanner = markdown_fences.Scanner(comments=False)
+    scanner = markdown_fences.Scanner(fences_only=True)
     for line in raw.splitlines(keepends=True):
         # Latin-1 maps each byte to one character, so any inbox bytes can be fed.
         if scanner.feed(line.rstrip(b"\r\n").decode("latin-1")).kind == markdown_fences.FENCE:

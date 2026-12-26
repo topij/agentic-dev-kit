@@ -426,7 +426,7 @@
         "scripts/lib/triage/model.py"
       ],
       "role": "engine",
-      "sha256": "f4d16bfeedb072b7e630b7a733d364ededf524a1ce4ed24da3d35236cce5f185"
+      "sha256": "e2113e232de6da66af75df551c7c132ef2f071a07f2fe0e310f54ec2c78b93ff"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -679,7 +679,7 @@
         "scripts/lib/triage/model.py"
       ],
       "role": "engine",
-      "sha256": "0076985c8d25721faf0bc20dac59f6202683331ddca34213622cf91247c34254"
+      "sha256": "ad1236f6110bdab84d5c8db25ef2074020f91d3a47462e4f3b0e18a9dead9688"
     },
     "scripts/lib/triage/model.py": {
       "required_by": [
@@ -696,7 +696,7 @@
         "scripts/triage_friction_log.py"
       ],
       "role": "engine",
-      "sha256": "fde7447deb825432544e11e0f3a58f2c86fbb734efc2f0c86505bc0801a8685a"
+      "sha256": "8cda676e8d8564a46fb484a17011bf86d95c62b3c839c3bacdf21af7f1d381a7"
     },
     "scripts/lib/triage/outcome.py": {
       "required_by": [
@@ -903,7 +903,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "e4cf7c4b41e52317c8d0dd4a2664584593f4237364af026cee14ce6a51864ba4"
+      "sha256": "7a34164dc5a741ad17bd77a8725a7359520a4b1e98fdc488d35e092f578243ab"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -1043,7 +1043,7 @@
     },
     "scripts/tests/test_triage_inbox.py": {
       "role": "test",
-      "sha256": "fdc1e7f38804c61d2fb922eb611247421f110ee09412c8b45184e86d9313ca19"
+      "sha256": "9c6979984adb402facc349ad34860f9c18c5b9d2bfc34747058859c5e0a4e514"
     },
     "scripts/tests/test_triage_inputs.py": {
       "role": "test",
@@ -1055,7 +1055,7 @@
     },
     "scripts/tests/test_triage_providers.py": {
       "role": "test",
-      "sha256": "42b0adbefbc467fff12b047c9b5a7f9962645d199b9524f0117f2980aa2aed4e"
+      "sha256": "ff91aa90619fda87166347edd08c7e3a6b8fb55a3dfcf876b0f96824c00df5ab"
     },
     "scripts/tests/test_triage_recovery.py": {
       "role": "test",
@@ -1063,7 +1063,7 @@
     },
     "scripts/tests/test_triage_state.py": {
       "role": "test",
-      "sha256": "aac1b946ee3bd971bac0fda63bc492f8d633fc53209c6842f3324e6172fc0ecb"
+      "sha256": "3768afe8b6d8e3df88e3d33d7c7fe78a3de2919f30aa84efa0af59c6a76027bd"
     },
     "scripts/tests/test_triage_symlinked_state_gate.py": {
       "role": "test",

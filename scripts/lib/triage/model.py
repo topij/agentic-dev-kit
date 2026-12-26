@@ -70,12 +70,22 @@ class TriageError(RuntimeError):
 _LIST_MARKER = re.compile(r"^([ \t]*)[-*+](?=[ \t])")
 
 
+_BACKTICK_FENCE = re.compile(r"( {0,3}`{3,})(.*)", re.S)
+
+
 def _scan_fences(lines: list[str]) -> list[markdown_fences.Line]:
     """Which of a body's lines are fenced code, for both editor forms below.
 
-    Comments are not modelled, so a line inside one is compared as any other line.
+    A saved read-back is compared again whenever its session is loaded, so this reads
+    fences exactly as it did before the shared scanner (#837). Neither comments nor
+    list markers are read. Any whitespace may follow a closing fence. A backtick in a
+    backtick fence's info string, which the scanner takes to mean no fence, does not
+    stop it opening, so those backticks are not passed on.
     """
-    return markdown_fences.scan((line.removesuffix("\r") for line in lines), comments=False)
+    def spelled(line: str) -> str:
+        fence = _BACKTICK_FENCE.match(line)
+        return (fence[1] + fence[2].replace("`", "x") if fence else line).rstrip()
+    return markdown_fences.scan(map(spelled, lines), fences_only=True)
 
 
 def _editor_list_form(body: str) -> str:
@@ -85,20 +95,18 @@ def _editor_list_form(body: str) -> str:
     a text line and the list item that follows it is dropped. A text line is any
     line with non-space content that is not a list item and not fenced code, so
     a heading, quote or ordered item counts. A fence delimiter is neither, so a
-    blank line beside one stays, except that an unordered item whose text opens a
-    fence is still a list item.
+    blank line beside one stays.
     """
     lines = body.split("\n")
     # For each line: "code" inside a fence or a delimiter, "list", "blank",
     # "space" (whitespace only) or "text".
     kinds = []
     for index, (line, scanned) in enumerate(zip(lines, _scan_fences(lines), strict=True)):
-        fenced = scanned.kind == markdown_fences.FENCE
-        if _LIST_MARKER.match(line) and (scanned.delimiter or not fenced):
+        if scanned.kind == markdown_fences.FENCE:
+            kinds.append("code")
+        elif _LIST_MARKER.match(line):
             lines[index] = _LIST_MARKER.sub(r"\1-", line, count=1)
             kinds.append("list")
-        elif fenced:
-            kinds.append("code")
         else:
             kinds.append("blank" if line == "" else "text" if line.strip() else "space")
     return "\n".join(

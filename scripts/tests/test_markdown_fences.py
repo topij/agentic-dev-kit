@@ -160,11 +160,15 @@ def test_without_inline_comments_only_a_line_start_opens_one(document, kinds) ->
 @pytest.mark.parametrize("document, kinds", [
     ("<!--\n```\n-->\nx", "TFFF"),
     ("<!-- c -->\nx", "TT"),
-    ("a <!-- b\n- ```\n  x\ny", "TFFT"),
+    ("a <!-- b\n   ```\n  x\n```\ny", "TFFFT"),
+    # The line that would close a list item's fence opens one instead.
+    ("- ```\n  x\n  ```\ny", "TTFF"),
+    ("1. ~~~\nx", "TT"),
+    ("    ```\nx", "TT"),
 ])
-def test_without_comments_every_line_is_fence_or_text(document, kinds, inline) -> None:
-    assert _kinds(document, inline_comments=inline, comments=False) == kinds
-    lines = scan(document.split("\n"), inline_comments=inline, comments=False)
+def test_with_fences_only_neither_comments_nor_list_markers_are_read(document, kinds, inline) -> None:
+    assert _kinds(document, inline_comments=inline, fences_only=True) == kinds
+    lines = scan(document.split("\n"), inline_comments=inline, fences_only=True)
     assert [line.visible for line in lines] == [
         line if kind == "T" else "" for line, kind in zip(document.split("\n"), kinds, strict=True)]
 
