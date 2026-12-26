@@ -959,7 +959,7 @@
     },
     "scripts/tests/test_runtime_smoke.py": {
       "role": "repo-only",
-      "sha256": "236844718df5974387892d52b3fdba0e5c5c57540e1cf8d54e06b0a087e2251a"
+      "sha256": "9a52ee95f68da797f0a3c8219d16725795c9aa6afd0052de41f14af04b818288"
     },
     "scripts/tests/test_session_cleanup.py": {
       "role": "test",

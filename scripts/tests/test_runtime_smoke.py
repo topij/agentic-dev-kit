@@ -1417,6 +1417,19 @@ def test_a_client_that_leaves_its_input_unread_does_not_break_its_writer(tmp_pat
     assert rs.invocation_ok(invocation) is None
 
 
+@pytest.mark.parametrize("size", [1, 4 << 20], ids=["fails-at-close", "fails-at-write"])
+def test_feeding_a_client_that_is_gone_raises_nothing(size):
+    """A short input sits in the stream's buffer, so it is `close` that meets the closed pipe."""
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    stream = os.fdopen(write_end, "wb")
+    try:
+        rs._feed(stream, b"x" * size)
+    except BrokenPipeError:
+        pytest.fail("the closed pipe escaped the writer")
+    assert stream.closed
+
+
 def test_one_groups_signal_error_does_not_leave_the_others_unsignalled(monkeypatch, registry):
     """An unexpected `OSError` from one group's signal must not end the run's stop before
     the rest are signalled; that group stays registered and is named."""
