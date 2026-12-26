@@ -236,10 +236,10 @@ def signal_group(pgid: int, signum: int) -> str:
 def group_has_live_member(pgid: int) -> bool:
     """Whether group ``pgid`` has a member that is still running.
 
-    A zombie has exited, and the held leader is one once it exits, so it does not
-    count. Linux signals a zombie without complaint, so there a probe cannot tell
-    a held leader from a live member, and this reads each process's state and group
-    from ``/proc``. Elsewhere a probe answers first: macOS signals a group with any
+    A process that has wholly exited is a zombie until it is reaped, the held leader
+    included, and does not count. Linux signals a zombie without complaint, so there a
+    probe cannot tell a held leader from a live member, and this reads each process's
+    state and group from ``/proc``. Elsewhere a probe answers first: macOS signals a group with any
     live member and refuses one of zombies alone (``signal_group``); only that
     refusal, which a live member of another owner gives too, is settled by listing
     the group with ``ps``. Raises ``GroupObserverUnavailable``, rather than report a

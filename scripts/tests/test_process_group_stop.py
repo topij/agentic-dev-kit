@@ -313,6 +313,12 @@ def test_the_proc_reader_counts_live_members_of_the_group_only(tmp_path) -> None
     assert sr._proc_has_live_member(proc, 999) is False
 
 
+def test_a_dead_process_is_no_live_member(tmp_path) -> None:
+    """`X`, read where no live member of the group answers first."""
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700), 702: b"702 (dead) X 700 700 700 0"})
+    assert sr._proc_has_live_member(proc, 700) is False
+
+
 @pytest.mark.parametrize(("threads", "live"), [(0, False), (1, False), (2, True)])
 def test_a_zombie_with_threads_still_running_is_live(tmp_path, threads, live) -> None:
     """A leader whose main thread exited reads `Z` while its other threads run (#1591).
@@ -655,41 +661,55 @@ def test_a_kqueue_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch, where
 
 
 def _killpg_references(tree: ast.AST) -> list[int]:
-    """Lines that signal a group past the runner, or could.
+    """Lines naming `killpg` in any form: `os.killpg`, an alias of it, an import, or the
+    whole string `"killpg"`, which is what `getattr` takes."""
+    return [node.lineno for node in ast.walk(tree) if _names(node, "killpg")]
 
-    - `killpg` in any form: `os.killpg`, an alias of it, an import, or the whole string
-      `"killpg"`, which is what `getattr` takes.
-    - `os.kill`, whose pid argument names a group when it is 0 or negative. Only a call
-      with a positive literal shows that it does not, so any other mention counts, and
-      `REVIEWED_KILLS` lists the function whose pids were read by hand.
 
-    A name assembled at run time (`"kill" + "pg"`) is not seen.
+def _names(node: ast.AST, name: str) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == name
+            or isinstance(node, ast.Name) and node.id == name
+            or isinstance(node, ast.Constant) and node.value == name
+            or isinstance(node, ast.ImportFrom) and any(alias.name == name for alias in node.names))
+
+
+def _kill_references(tree: ast.AST) -> list[tuple[str, str]]:
+    """Each mention of a `kill` that takes a pid, as (enclosing function, its source).
+
+    `os.kill` signals a group when its pid is 0 or negative, which only a positive
+    literal rules out by itself. So every form `_names` matches counts, on any receiver,
+    and a star import does, except a call with a positive literal pid and a call with no
+    argument at all, which is `Popen.kill`.
     """
-    lines, shown = [], set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _is_os_kill(node.func) and node.args:
-            pid = node.args[0]
-            if isinstance(pid, ast.Constant) and type(pid.value) is int and pid.value > 0:
-                shown.add(node.func)
-        if (isinstance(node, ast.Attribute) and node.attr == "killpg"
-                or isinstance(node, ast.Name) and node.id == "killpg"
-                or isinstance(node, ast.Constant) and node.value == "killpg"
-                or isinstance(node, ast.ImportFrom)
-                and any(alias.name == "killpg" or node.module == "os" and alias.name == "kill"
-                        for alias in node.names)
-                or _is_os_kill(node) and node not in shown):
-            lines.append(node.lineno)
-    return lines
+    found: list[tuple[str, str]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        if isinstance(node, ast.Call) and _names(node.func, "kill"):
+            pid = node.args[0] if node.args else None
+            one_process = isinstance(pid, ast.Constant) and type(pid.value) is int and pid.value > 0
+            if not one_process and (node.args or node.keywords):
+                found.append((function, ast.unparse(node)))
+            children = [*node.args, *node.keywords]
+            if isinstance(node.func, ast.Attribute):
+                children.append(node.func.value)
+        else:
+            star = isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)
+            if star or _names(node, "kill"):
+                found.append((function, ast.unparse(node)))
+            children = list(ast.iter_child_nodes(node))
+        for child in children:
+            visit(child, function)
+
+    visit(tree, "")
+    return found
 
 
-def _is_os_kill(node: ast.AST) -> bool:
-    return (isinstance(node, ast.Attribute) and node.attr == "kill"
-            and isinstance(node.value, ast.Name) and node.value.id == "os")
-
-
-# The one function in a moved engine that calls `os.kill`. Its pids are those `ps` or
-# `/proc` listed for the launch's nonce, so each names a single process.
-REVIEWED_KILLS = {"launch_lane.py": "signal_current_lineage"}
+# Every `os.kill` in a moved engine, in source order, by the function it is in and its
+# exact text. Each pid was read by hand to name a single process:
+# - launch_lane.py: the pids `ps` or `/proc` listed for the launch's nonce.
+REVIEWED_KILLS = {"launch_lane.py": [("signal_current_lineage", "os.kill(pid, signum)")]}
 
 
 @pytest.mark.parametrize("site", MOVED_SITES)
@@ -701,11 +721,9 @@ def test_a_moved_engine_never_calls_killpg_itself(site) -> None:
     if not path.exists():
         pytest.skip(f"{site} is not installed here")
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    reviewed = [line for node in ast.walk(tree)
-                if isinstance(node, ast.FunctionDef) and node.name == REVIEWED_KILLS.get(site)
-                for line in _killpg_references(node)]
-    assert len(reviewed) == (site in REVIEWED_KILLS), f"{site}: a reviewed function signals more, or less"
-    assert _killpg_references(tree) == reviewed, f"{site} signals a group itself; use subprocess_runner"
+    assert _killpg_references(tree) == [], f"{site} names killpg; stop a group through subprocess_runner"
+    assert _kill_references(tree) == REVIEWED_KILLS.get(site, []), \
+        f"{site} calls os.kill where REVIEWED_KILLS does not say its pid names one process"
 
 
 def test_reconcile_sessions_never_names_killpg() -> None:
@@ -714,9 +732,9 @@ def test_reconcile_sessions_never_names_killpg() -> None:
     A word match, not a parse: a comment naming `killpg` fails this too, which is
     the safe side.
     """
-    path = ENGINE_DIR / "reconcile_sessions.sh"
-    assert "killpg" not in path.read_text(encoding="utf-8"), \
-        "reconcile_sessions.sh names killpg; stop a group through subprocess_runner"
+    text = (ENGINE_DIR / "reconcile_sessions.sh").read_text(encoding="utf-8")
+    for name in ("killpg", "os.kill"):
+        assert name not in text, f"reconcile_sessions.sh names {name}; stop a group through subprocess_runner"
 
 
 def test_the_runner_calls_killpg_in_signal_group_alone() -> None:
@@ -725,17 +743,25 @@ def test_the_runner_calls_killpg_in_signal_group_alone() -> None:
               and _killpg_references(node)]
     assert owners == ["signal_group"]
     assert len(_killpg_references(tree)) == 1
+    assert _kill_references(tree) == []
 
 
-def test_the_guard_sees_each_spelling_of_killpg() -> None:
-    for source in ("import os\nos.killpg(1, 9)\n", "from os import killpg\nkillpg(1, 9)\n",
-                   "import os\nk = os.killpg\nk(1, 9)\n",
-                   'import os\ngetattr(os, "killpg")(5, 9)\n', "import os\nos.kill(-5, 9)\n",
-                   "import os\nos.kill(0, 9)\n", "import os\nos.kill(pid, 9)\n",
-                   "import os\nk = os.kill\nk(-5, 9)\n", "from os import kill\nkill(-5, 9)\n"):
-        assert _killpg_references(ast.parse(source)), source
+@pytest.mark.parametrize("source", [
+    "import os\nos.killpg(1, 9)", "from os import killpg\nkillpg(1, 9)", "import os\nk = os.killpg\nk(1, 9)",
+    'import os\ngetattr(os, "killpg")(5, 9)', "import os as o\no.killpg(5, 9)",
+])
+def test_the_guard_sees_each_spelling_of_killpg(source) -> None:
+    assert _killpg_references(ast.parse(source))
+
+
+@pytest.mark.parametrize("source", [
+    "os.kill(-5, 9)", "os.kill(0, 9)", "os.kill(pid, 9)", "os.kill(pid=-5, sig=9)", "k = os.kill", "o.kill(-5, 9)",
+    "k = o.kill", 'getattr(os, "kill")(-5, 9)', 'os.__dict__["kill"](-5, 9)', "from os import kill",
+    "from os import *", "posix.kill(-5, 9)", "kill(-5, 9)", "os.kill(5, os.kill(-5, 9))",
+])
+def test_the_guard_sees_each_spelling_of_a_kill_that_may_name_a_group(source) -> None:
+    assert _kill_references(ast.parse(source))
 
 
 def test_the_guard_passes_a_signal_to_one_process() -> None:
-    for source in ("import os\nos.kill(5, 9)\n", "process.kill()\n"):
-        assert _killpg_references(ast.parse(source)) == [], source
+    assert _kill_references(ast.parse("os.kill(5, 9)\nprocess.kill()\nself.process.kill()")) == []

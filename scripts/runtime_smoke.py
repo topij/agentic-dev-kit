@@ -118,9 +118,9 @@ statements after it, which then runs outside the runner's reach and its timeout.
 
 Exit status: 0 every row passed; 1 a row failed; 3 no row failed and at least one did
 not run; 2 refused before any client started; 4 interrupted, or failed on its own
-account, after stopping every client group it was running that SIGKILL could end.
-Stderr, where it can be written, names any group that outlived SIGKILL, or a stop that
-failed, and says whether a record reached `--out`.
+account. Before exiting 4 the run stops the client groups it was running, but the status
+does not say that they all stopped: stderr, where it can be written, names any group that
+outlived SIGKILL, or a stop that failed, and says whether a record reached `--out`.
 """
 
 from __future__ import annotations
@@ -493,7 +493,7 @@ def run_child(
                 timed = f"timed out after {timeout}s, and " if timed_out else ""
                 error = f"{timed}the client's process group {process.pid} could not be shown stopped"
             if returncode is None and stop is not None and stop.denied:
-                # Not a stop that ran out its grace: a signal was refused (EPERM).
+                # EPERM: SIGTERM's own, or SIGKILL's after SIGTERM's grace ran out.
                 error = f"{error}; a signal to the group was refused"
     stderr_lines = [line for line in _read_text(stderr_path).splitlines() if line.strip()]
     return {
@@ -2557,8 +2557,11 @@ def _silence(fd: int) -> None:
 
 
 def _report(message: str) -> None:
-    """A run's word on stderr: why it was refused, interrupted or failed, or what outlived it."""
-    _emit(f"runtime_smoke: {message}", stderr=True)
+    """A run's word on stderr: why it was refused, interrupted or failed, or what outlived it.
+
+    One line, whatever an exception's own text holds.
+    """
+    _emit(f"runtime_smoke: {flatten(message)}", stderr=True)
 
 
 def _abort_stop() -> str:
@@ -2570,7 +2573,7 @@ def _abort_stop() -> str:
     try:
         return stopped(stop_live_children())
     except Exception as exc:
-        return f"the stop failed, so clients may still be running: {type(exc).__name__}: {flatten(str(exc))}"
+        return f"the stop failed, so clients may still be running: {type(exc).__name__}: {exc}"
 
 
 def stopped(survivors: list[int]) -> str:

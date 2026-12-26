@@ -1126,7 +1126,7 @@ def test_a_completed_runs_final_stop_that_raises_leaves_the_exit_status_to_the_r
     """#1597's adversarial F2: the record is published, so a failure in the final stop is
     reported and never turns a completed run into an aborted one."""
     def raising_stop():
-        raise RuntimeError("boom")
+        raise RuntimeError("boom\n")
 
     _completing_run(monkeypatch, exit_status=exit_status)
     monkeypatch.setattr(rs, "stop_live_children", raising_stop)
@@ -1138,7 +1138,7 @@ def test_a_completed_runs_final_stop_that_raises_leaves_the_exit_status_to_the_r
 
 @pytest.mark.parametrize("raised, account", [
     (KeyboardInterrupt(), "interrupted"),
-    (ValueError("broke"), "failed: ValueError: broke"),
+    (ValueError("broke\nhere"), "failed: ValueError: broke here"),
 ], ids=["interrupt", "failure"])
 def test_an_abort_whose_stop_raises_still_exits_aborted_and_names_the_failure(
         tmp_path, monkeypatch, capsys, registry, raised, account):
@@ -1387,7 +1387,7 @@ def test_a_timed_out_client_whose_group_cannot_be_shown_stopped_names_it(tmp_pat
 
 @pytest.mark.parametrize("denied", [True, False])
 def test_a_stop_that_was_refused_a_signal_says_so_in_the_row(tmp_path, monkeypatch, registry, denied):
-    """#1592: a stop ended by a refused signal reads apart from one that ran out its grace."""
+    """#1592: a stop that was refused a signal reads apart from one whose signals all went out."""
     monkeypatch.setattr(rs, "stop_group", lambda _pgid, grace: rs.GroupStop(stopped=False, denied=denied))
     invocation = rs.run_child(["bash", "-c", "sleep 300"], cwd=tmp_path, env=dict(os.environ), stdin_text="",
                               timeout=1, log_dir=tmp_path, name="refused")

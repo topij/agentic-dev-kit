@@ -1842,7 +1842,7 @@ def _terminal_receipt(
 
 
 def _process_group_has_live_member(process: _ForkedChild) -> bool:
-    """Whether the child's group has a member that is not a zombie.
+    """Whether the child's group has a member that is still running.
 
     The child is held unreaped while this runs, so an exited child is still a member
     of its group, as a zombie. A signal-0 probe cannot tell that zombie from a live
