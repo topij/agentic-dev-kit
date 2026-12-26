@@ -30,6 +30,8 @@ list items and the other containers are not modelled:
 * a comment opened in a list item runs to its ``-->`` past the item's end;
 * with ``inline_comments`` a ``<!--`` in the middle of a line opens a comment,
   which CommonMark reads as text;
+* with ``fences_only`` neither list markers nor comments are read, so a fence behind
+  a marker opens nothing and a fence spelled inside a comment opens;
 * an opener behind ``>`` is ordinary text, and HTML blocks other than comments
   and link reference definitions are not modelled, so a fence spelled inside
   one opens.
@@ -55,6 +57,7 @@ _CLOSER = re.compile(r"[ \t]*(`{3,}|~{3,})[ \t]*")
 # Linear: each repetition consumes a marker and its spaces, and a failed fence
 # run after them backtracks once per marker without rescanning the line.
 _PREFIX = re.compile(r" {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*")
+_INDENT = re.compile(r" {0,3}")
 
 
 class Line(NamedTuple):
@@ -84,10 +87,14 @@ class Scanner:
     opens a comment, and ``visible`` has every comment cut out. Without it only a
     comment that starts its line counts, as CommonMark's HTML block does; the
     whole of its closing line belongs to it, and other lines are left alone.
+
+    With ``fences_only`` every line is text or in a fence that no list marker
+    precedes, whatever ``inline_comments`` says.
     """
 
-    def __init__(self, *, inline_comments: bool = True) -> None:
-        self._inline = inline_comments
+    def __init__(self, *, inline_comments: bool = True, fences_only: bool = False) -> None:
+        self._fences_only = fences_only
+        self._inline = inline_comments and not fences_only
         self._fence = ""
         self._base = 0  # content column of the open fence's opener
         self._comment = False
@@ -148,13 +155,13 @@ class Scanner:
             self._comment = "-->" not in line
             return Line(COMMENT, "")
 
-        prefix = _PREFIX.match(expanded)
+        prefix = (_INDENT if self._fences_only else _PREFIX).match(expanded)
         run = _opener(expanded[prefix.end():])
         if run:
             self._fence = run
             self._base = prefix.end() if prefix.end() > indent else 0
             return Line(FENCE, "", True)
-        if expanded.startswith("<!--", prefix.end()):
+        if not self._fences_only and expanded.startswith("<!--", prefix.end()):
             if self._inline:
                 return Line(COMMENT, self._uncomment(line))
             self._comment = "-->" not in expanded[prefix.end() + 2:]
@@ -162,7 +169,7 @@ class Scanner:
         return self._text(line)
 
 
-def scan(lines: Iterable[str], *, inline_comments: bool = True) -> list[Line]:
+def scan(lines: Iterable[str], *, inline_comments: bool = True, fences_only: bool = False) -> list[Line]:
     """One :class:`Line` for each of ``lines``."""
-    scanner = Scanner(inline_comments=inline_comments)
+    scanner = Scanner(inline_comments=inline_comments, fences_only=fences_only)
     return [scanner.feed(line) for line in lines]

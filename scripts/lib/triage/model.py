@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
+import markdown_fences
 import merge_predicate
 from kitconfig import get, load_config, repo_root
 from subprocess_runner import CommandError, CommandFailed, run_stdout, without_git_environment
@@ -66,8 +67,25 @@ class TriageError(RuntimeError):
         self.code = code if code in REFUSAL_CODES else "unclassified"
 
 
-_CODE_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 _LIST_MARKER = re.compile(r"^([ \t]*)[-*+](?=[ \t])")
+
+
+_BACKTICK_FENCE = re.compile(r"( {0,3}`{3,})(.*)", re.S)
+
+
+def _scan_fences(lines: list[str]) -> list[markdown_fences.Line]:
+    """Which of a body's lines are fenced code, for both editor forms below.
+
+    A saved read-back is compared again whenever its session is loaded, so this reads
+    fences exactly as it did before the shared scanner (#837). Neither comments nor
+    list markers are read. Any whitespace may follow a closing fence. A backtick in a
+    backtick fence's info string, which the scanner takes to mean no fence, does not
+    stop it opening, so those backticks are not passed on.
+    """
+    def spelled(line: str) -> str:
+        fence = _BACKTICK_FENCE.match(line)
+        return (fence[1] + fence[2].replace("`", "x") if fence else line).rstrip()
+    return markdown_fences.scan(map(spelled, lines), fences_only=True)
 
 
 def _editor_list_form(body: str) -> str:
@@ -83,16 +101,8 @@ def _editor_list_form(body: str) -> str:
     # For each line: "code" inside a fence or a delimiter, "list", "blank",
     # "space" (whitespace only) or "text".
     kinds = []
-    fence = ""
-    for index, line in enumerate(lines):
-        opened = _CODE_FENCE.match(line)
-        if fence:
-            if (opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence)
-                    and not line[opened.end():].strip()):
-                fence = ""
-            kinds.append("code")
-        elif opened:
-            fence = opened.group(1)
+    for index, (line, scanned) in enumerate(zip(lines, _scan_fences(lines), strict=True)):
+        if scanned.kind == markdown_fences.FENCE:
             kinds.append("code")
         elif _LIST_MARKER.match(line):
             lines[index] = _LIST_MARKER.sub(r"\1-", line, count=1)
@@ -169,18 +179,10 @@ def _editor_bracket_form(body: str) -> str:
     if _BRACKET_FORM_STOP.search(body):
         return body
     lines = body.split("\n")
-    prose: list[int] = []
-    fence = ""
-    for index, line in enumerate(lines):
-        opened = _CODE_FENCE.match(line)
-        if fence:
-            if (opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence)
-                    and not line[opened.end():].strip()):
-                fence = ""
-        elif opened:
-            fence = opened.group(1)
-        elif line.strip():
-            prose.append(index)
+    prose = [
+        index for index, (line, scanned) in enumerate(zip(lines, _scan_fences(lines), strict=True))
+        if scanned.kind != markdown_fences.FENCE and line.strip()
+    ]
     runs: list[list[int]] = []
     for index in prose:
         if runs and runs[-1][-1] == index - 1:

@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+import markdown_fences
+
 from .canonical import digest_bytes, encode_bytes
 from .model import TriageError
 
@@ -48,31 +50,18 @@ def _inline_literal(value: Any) -> str:
 
 
 def _markdown_mask(raw: bytes) -> bytes:
-    """Blank fenced and inline code while preserving byte offsets and newlines."""
+    """Blank fenced and inline code while preserving byte offsets and newlines.
+
+    `markdown_fences` says which lines are fenced. It reads neither comments nor list
+    markers here. Saved sessions are checked by reading their inbox again and rendering
+    their sweep again, so a different reading would refuse one an older engine left (#837).
+    """
     masked = bytearray(raw)
     offset = 0
-    fence: tuple[int, int] | None = None
+    scanner = markdown_fences.Scanner(fences_only=True)
     for line in raw.splitlines(keepends=True):
-        content = line.rstrip(b"\r\n")
-        indent = len(content) - len(content.lstrip(b" "))
-        tail = content[indent:] if indent <= 3 else b""
-        opening: tuple[int, int] | None = None
-        if tail:
-            marker = tail[0]
-            if marker in (ord("`"), ord("~")):
-                length = len(tail) - len(tail.lstrip(bytes([marker])))
-                remainder = tail[length:]
-                if length >= 3 and (marker != ord("`") or b"`" not in remainder):
-                    opening = (marker, length)
-        blank = fence is not None or opening is not None
-        if fence is not None and tail:
-            marker, minimum = fence
-            length = len(tail) - len(tail.lstrip(bytes([marker])))
-            if length >= minimum and not tail[length:].strip(b" \t"):
-                fence = None
-        elif opening is not None:
-            fence = opening
-        if blank:
+        # Latin-1 maps each byte to one character, so any inbox bytes can be fed.
+        if scanner.feed(line.rstrip(b"\r\n").decode("latin-1")).kind == markdown_fences.FENCE:
             for index in range(offset, offset + len(line)):
                 if masked[index] not in (10, 13):
                     masked[index] = 32

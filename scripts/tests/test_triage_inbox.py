@@ -812,3 +812,53 @@ def test_a_hostile_lead_cannot_open_a_heading_or_close_its_span() -> None:
     line = next(line for line in lines if line.startswith("Archived"))
     assert "\n" not in line
     assert line == "Archived without filing: TRI-01, the `2026-09-20` entry ```x`` ## Injected```."
+
+
+# What the engine at 15ad0f7f, before the shared fence scanner, read from this inbox
+# and committed for a sweep of its first entry: captured by running that commit, not
+# derived from this one (#837, #1171). It holds a fenced heading and entry, a fence
+# inside a comment, a comment left open and a wrapped code span.
+_PRE_SCANNER_HEAD = (
+    b"# Log\n\n<!-- a note\n```\n## 2026-01-01\n- **In a comment's fence.** no\n```\n-->\n\n"
+    b"## 2026-01-02\n\nIntro.\n\n"
+)
+_PRE_SCANNER_ENTRIES = [
+    b"- **Fenced.** says\n  ~~~ md\n  ## 2026-01-03\n- **Quoted.** no\n  ~~~\n",
+    b"- **Commented.** <!-- open\n",
+    b"- **Kept.** `a\n  b` c\n",
+]
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_an_inbox_reads_and_sweeps_as_the_engine_before_the_shared_scanner_did(ending: bytes) -> None:
+    def spelled(text: bytes) -> bytes:
+        return text.replace(b"\n", ending)
+    entries = [spelled(entry) for entry in _PRE_SCANNER_ENTRIES]
+    raw = spelled(_PRE_SCANNER_HEAD) + b"".join(entries)
+    candidates = parse(raw)
+    assert [candidate.raw for candidate in candidates] == entries
+    active, archive = render_sweep(raw, b"# Archive\n", candidates, _render_sweep_state(archived=["TRI-01"]), b"")
+    assert active == spelled(_PRE_SCANNER_HEAD) + b"".join(entries[1:])
+    heading = b"## 2026-01-02" + ending.removesuffix(b"\n") + b"\n\n"
+    assert archive == b"# Archive\n\n" + heading + entries[0]
+
+
+def test_a_list_items_fence_reads_and_sweeps_as_the_engine_before_the_shared_scanner_did() -> None:
+    """The closing line of a fence behind a list marker is read as an opener, so what
+    follows it is hidden. That is not how CommonMark reads it, but a saved session
+    is checked by this same reading (#837): 15ad0f7f put the swept entry at the end of
+    this archive, past the heading its reading hid. Captured by running that commit."""
+    blocks = b"- **First.** steps:\n- ```\n  make test\n  ```\n- **Second.** x\n"
+    assert [candidate.raw for candidate in parse(b"## 2026-01-02\n\n" + blocks)] == [blocks]
+    raw = b"# Log\n\n## 2026-01-02\n\n- **Swept.** x\n\n- **Kept.** y\n"
+    archive = (
+        b"# Archive\n\n## 2026-01-02\n\n- **Old.** steps:\n- ```\n  make test\n  ```\n\n"
+        b"## 2026-01-01\n\n- **Older.** z\n"
+    )
+    assert render_sweep(raw, archive, parse(raw), _render_sweep_state(archived=["TRI-01"]), b"") == (
+        b"# Log\n\n## 2026-01-02\n\n- **Kept.** y\n", archive + b"\n- **Swept.** x\n")
+
+
+def test_an_inbox_that_is_not_utf8_keeps_its_offsets() -> None:
+    entries = [b"- **A.** \xff\xc3\n  ```\n- **no** \xe2\x80\n  ```\n", b"- **B.** \x85\xa0\n"]
+    assert [candidate.raw for candidate in parse(b"## 2026-01-02\n" + b"".join(entries))] == entries

@@ -20,9 +20,9 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 import triage.gate as gate  # noqa: E402
 import triage.storage as storage  # noqa: E402
-from triage.canonical import dumps, loads_exact  # noqa: E402
+from triage.canonical import digest_bytes, dumps, loads_exact  # noqa: E402
 from triage.engine import run  # noqa: E402
-from triage.inbox import parse  # noqa: E402
+from triage.inbox import Candidate, parse  # noqa: E402
 from triage.model import TriageError  # noqa: E402
 from triage.providers import FakeTracker  # noqa: E402
 from triage.storage import (  # noqa: E402
@@ -105,6 +105,29 @@ def test_saved_index_that_omits_historical_entry_is_refused_before_tracker_calls
     assert result["detail"] == "frozen snapshot candidate index mismatch"
     assert tracker.calls == []
     assert state_path.read_bytes() == retained
+
+
+def test_a_session_the_engine_before_the_shared_scanner_left_still_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#837, #1171: 15ad0f7f read this inbox as one candidate, because the closing line
+    of a list item's fence hides what follows it, headings included. A session holding
+    that index, written here from the block captured by running that commit, resumes."""
+    block = b"- **First.** steps:\n- ```\n  make test\n  ```\n- **Second.** x\n\n## Parked\n\ntext\n"
+    repo = _triage_repository(tmp_path)
+    (repo / "docs/kit-friction-log.md").write_bytes(b"# Log\n\n## 2026-01-02\n\n" + block)
+    state_root = tmp_path / "state-root"
+    monkeypatch.setenv("DEVKIT_STATE_ROOT", str(state_root))
+    proposal = {
+        "candidate_id": "TRI-01", "source_block_digest": digest_bytes(block), "title": "2026-01-02",
+        "body_without_marker": "Observed details.", "project": "topij/agentic-dev-kit", "labels": ["bug"],
+    }
+    run("new", context="interactive", request={"proposals": [proposal]}, start=repo)
+    state = loads_exact((state_root / "triage/triage-pipeline-state_live.json").read_bytes())
+    assert state["frozen_snapshot"]["content"]["candidate_index"] == [
+        Candidate("TRI-01", "2026-01-02", block, digest_bytes(block), 0, 0).record()]
+    result = run("resume", context="interactive", request={}, start=repo)
+    assert (result["detail"], result["waiting_on"]) == ("active session resumed", "approval")
 
 
 @pytest.mark.parametrize("below", [(), ("sub",), ("sub", "deeper")])

@@ -421,10 +421,12 @@
     "scripts/lib/markdown_fences.py": {
       "required_by": [
         "scripts/archive_plan_sessions.py",
-        "scripts/lib/systemize/normalize.py"
+        "scripts/lib/systemize/normalize.py",
+        "scripts/lib/triage/inbox.py",
+        "scripts/lib/triage/model.py"
       ],
       "role": "engine",
-      "sha256": "220e70c613a9289c4b736f29a46696181a0b8dfe74ed5a8a8a5e8802f2435074"
+      "sha256": "e2113e232de6da66af75df551c7c132ef2f071a07f2fe0e310f54ec2c78b93ff"
     },
     "scripts/lib/merge_predicate.py": {
       "required_by": [
@@ -677,7 +679,7 @@
         "scripts/lib/triage/model.py"
       ],
       "role": "engine",
-      "sha256": "96c84d6909356a0fa31194441970aa7c9ef0204325003edc0ab841504e0f7975"
+      "sha256": "ad1236f6110bdab84d5c8db25ef2074020f91d3a47462e4f3b0e18a9dead9688"
     },
     "scripts/lib/triage/model.py": {
       "required_by": [
@@ -694,7 +696,7 @@
         "scripts/triage_friction_log.py"
       ],
       "role": "engine",
-      "sha256": "31c9bf7b2e78764812efec2f6f53d665a48742d1c3b065a52b44ff180cf2e72c"
+      "sha256": "8cda676e8d8564a46fb484a17011bf86d95c62b3c839c3bacdf21af7f1d381a7"
     },
     "scripts/lib/triage/outcome.py": {
       "required_by": [
@@ -901,7 +903,7 @@
     },
     "scripts/tests/test_markdown_fences.py": {
       "role": "test",
-      "sha256": "18ab98947c35041c596bc1709729689c713343b89a8e9a108dbb2162ac669f71"
+      "sha256": "7a34164dc5a741ad17bd77a8725a7359520a4b1e98fdc488d35e092f578243ab"
     },
     "scripts/tests/test_merge_predicate.py": {
       "role": "test",
@@ -1041,7 +1043,7 @@
     },
     "scripts/tests/test_triage_inbox.py": {
       "role": "test",
-      "sha256": "a4e0be543c4b1992f7a3ce913b6fdd7dc8b6a20fc1b84294b05437e1e785eb89"
+      "sha256": "9c6979984adb402facc349ad34860f9c18c5b9d2bfc34747058859c5e0a4e514"
     },
     "scripts/tests/test_triage_inputs.py": {
       "role": "test",
@@ -1053,7 +1055,7 @@
     },
     "scripts/tests/test_triage_providers.py": {
       "role": "test",
-      "sha256": "b941ec6a9724f9ff5a06e1c20f7751d88418d5fca51527678baf7935584f7947"
+      "sha256": "ff91aa90619fda87166347edd08c7e3a6b8fb55a3dfcf876b0f96824c00df5ab"
     },
     "scripts/tests/test_triage_recovery.py": {
       "role": "test",
@@ -1061,7 +1063,7 @@
     },
     "scripts/tests/test_triage_state.py": {
       "role": "test",
-      "sha256": "0aba5b3f013442c3ee9d21e7307a93a597fbcc7d86ca6c49cb9f368aed202d62"
+      "sha256": "3768afe8b6d8e3df88e3d33d7c7fe78a3de2919f30aa84efa0af59c6a76027bd"
     },
     "scripts/tests/test_triage_symlinked_state_gate.py": {
       "role": "test",
