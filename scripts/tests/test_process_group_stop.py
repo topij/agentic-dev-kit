@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import errno
 import os
+import platform
 import select
 import signal
 import subprocess
@@ -84,6 +85,32 @@ def test_a_member_the_exited_leader_left_behind_is_live(tmp_path) -> None:
         assert sr.wait_group_empty(leader.pid, 15)
         assert _gone(int(pid_file.read_text()))
     finally:
+        leader.wait()
+
+
+# `exit`, which ends the calling thread alone; libc's `_exit` ends the whole process.
+SYS_EXIT = {"x86_64": 60, "aarch64": 93}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or platform.machine() not in SYS_EXIT,
+                    reason="probes Linux's /proc, by syscall number")
+def test_a_process_whose_main_thread_exited_is_live_while_another_runs() -> None:
+    """The kernel's own answer, not a stub's: such a process reads `Z` and is running (#1591)."""
+    leader = subprocess.Popen([sys.executable, "-c", (
+        "import ctypes, threading, time\n"
+        "threading.Thread(target=time.sleep, args=(300,)).start()\n"
+        f"ctypes.CDLL(None).syscall({SYS_EXIT[platform.machine()]}, 0)\n")], start_new_session=True)
+    try:
+        stat = Path(f"/proc/{leader.pid}/stat")
+        deadline = time.monotonic() + 15
+        while (state := stat.read_bytes().rpartition(b")")[2].split()[0]) != b"Z":
+            assert time.monotonic() < deadline, f"the main thread's exit left the process in state {state!r}"
+            time.sleep(0.05)
+        assert not sr.exited_unreaped(leader.pid, 0)  # running: it has no exit to wait for
+        assert sr.group_has_live_member(leader.pid) is True
+        assert sr.stop_group(leader.pid, grace=10) == sr.GroupStop(stopped=True)
+    finally:
+        leader.kill()
         leader.wait()
 
 
@@ -267,18 +294,38 @@ def _fake_proc(root: Path, rows: dict[int, bytes], mountinfo: bytes | None = PRO
     return root
 
 
+def _zombie(pid: int, pgid: int, threads: int = 1) -> bytes:
+    """A zombie's `stat` up to its thread count, its 20th field."""
+    return f"{pid} (zombie) Z 1 {pgid} {pgid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 {threads}".encode()
+
+
 def test_the_proc_reader_counts_live_members_of_the_group_only(tmp_path) -> None:
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (a ) S 700 (x) R 700 700 700 0",  # a name holding ") " and spaces
         702: b"702 (dead) X 700 700 700 0",
         703: b"703 (other) S 1 703 703 0",
-        710: b"710 (zombies) Z 1 710 710 0",
+        710: _zombie(710, 710),
     })
     assert sr._proc_has_live_member(proc, 700) is True
     assert sr._proc_has_live_member(proc, 703) is True
     assert sr._proc_has_live_member(proc, 710) is False
     assert sr._proc_has_live_member(proc, 999) is False
+
+
+@pytest.mark.parametrize(("threads", "live"), [(0, False), (1, False), (2, True)])
+def test_a_zombie_with_threads_still_running_is_live(tmp_path, threads, live) -> None:
+    """A leader whose main thread exited reads `Z` while its other threads run (#1591).
+    A process that has wholly exited counts itself alone, or nothing once released."""
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700), 701: _zombie(701, 700, threads)})
+    assert sr._proc_has_live_member(proc, 700) is live
+
+
+@pytest.mark.parametrize("stat", [b"701 (member) Z 1 700 700 0", _zombie(701, 700) + b"x"])
+def test_a_zombie_whose_thread_count_cannot_be_read_is_unknown(tmp_path, stat) -> None:
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700), 701: stat})
+    with pytest.raises(sr.GroupObserverUnavailable, match="701"):
+        sr._proc_has_live_member(proc, 700)
 
 
 def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, monkeypatch) -> None:
@@ -318,7 +365,7 @@ def test_a_proc_listing_that_fails_is_unavailable_not_a_raw_oserror(tmp_path, mo
     b"40 26 0:30 / /proc rw,relatime - proc proc rw,hidepid=2\n" + PROC_MOUNT,
 ])
 def test_a_proc_mounted_hidepid_is_unavailable_not_empty(tmp_path, monkeypatch, line) -> None:
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=line)
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700)}, mountinfo=line)
     with pytest.raises(sr.GroupObserverUnavailable, match="hidepid"):
         sr._proc_has_live_member(proc, 700)
     monkeypatch.setattr(sr, "Path", lambda _path: proc)
@@ -333,14 +380,14 @@ def test_a_proc_mounted_hidepid_is_unavailable_not_empty(tmp_path, monkeypatch, 
     PROC_MOUNT + b"41 26 0:31 / /srv/proc rw - proc proc rw,hidepid=2\n",
 ])
 def test_a_proc_that_hides_nothing_is_read(tmp_path, line) -> None:
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=line)
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700)}, mountinfo=line)
     assert sr._proc_has_live_member(proc, 700) is False
 
 
 @pytest.mark.parametrize("mountinfo", [None, b"", b"26 1 8:1 / /srv rw - ext4 /dev/sda2 rw\n"])
 def test_a_proc_whose_mount_cannot_be_read_is_unavailable(tmp_path, mountinfo) -> None:
     """No mountinfo, or no line for /proc in it: whether hidepid hides members is unknown."""
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"}, mountinfo=None)
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700)}, mountinfo=None)
     if mountinfo is not None:
         (proc / "self" / "mountinfo").write_bytes(mountinfo)
     with pytest.raises(sr.GroupObserverUnavailable):
@@ -369,7 +416,7 @@ def test_an_unreadable_stat_is_unknown_not_a_dead_process(tmp_path, monkeypatch,
     """Only ENOENT or ESRCH says an entry exited; any other failed read could hide a
     live member, so the answer is unknown (#1520)."""
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (member) S 700 700 700 0",
     })
 
@@ -384,7 +431,7 @@ def test_an_unreadable_stat_is_unknown_not_a_dead_process(tmp_path, monkeypatch,
 
 def test_a_live_member_answers_even_beside_an_unreadable_entry(tmp_path, monkeypatch) -> None:
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (hidden) S 700 700 700 0",
         702: b"702 (member) S 700 700 700 0",
     })
@@ -401,7 +448,7 @@ def test_a_live_member_answers_even_beside_an_unreadable_entry(tmp_path, monkeyp
 # field would be read as the group.
 @pytest.mark.parametrize("stat", [b"", b"701 (truncated", b"701 (short) S", b"701 (x S 700 700 700 0"])
 def test_a_stat_that_cannot_be_parsed_is_unknown(tmp_path, stat) -> None:
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0", 701: stat})
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700), 701: stat})
     with pytest.raises(sr.GroupObserverUnavailable, match="701"):
         sr._proc_has_live_member(proc, 700)
 
@@ -409,7 +456,7 @@ def test_a_stat_that_cannot_be_parsed_is_unknown(tmp_path, stat) -> None:
 @pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError])
 def test_an_entry_that_exited_during_the_scan_is_not_live(tmp_path, monkeypatch, error) -> None:
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (member) S 700 700 700 0",
     })
 
@@ -443,7 +490,7 @@ def _fork_then_exit_during_scan(monkeypatch, proc: Path) -> None:
 
 def test_a_member_forked_during_the_scan_is_found(tmp_path, monkeypatch) -> None:
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (member) S 700 700 700 0",
     })
     _fork_then_exit_during_scan(monkeypatch, proc)
@@ -460,7 +507,7 @@ def test_a_member_forked_during_the_scan_does_not_end_the_stop_early(tmp_path, m
     """The stop reaches SIGKILL, and does not claim the group stopped, while the forked
     member runs (#1529)."""
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         701: b"701 (member) S 700 700 700 0",
     })
     _fork_then_exit_during_scan(monkeypatch, proc)
@@ -472,7 +519,7 @@ def test_a_member_forked_during_the_scan_does_not_end_the_stop_early(tmp_path, m
 
 def test_a_group_confirmed_empty_ends_the_stop_after_sigterm(tmp_path, monkeypatch) -> None:
     proc = _fake_proc(tmp_path / "proc", {
-        700: b"700 (leader) Z 1 700 700 0",
+        700: _zombie(700, 700),
         800: b"800 (other) S 1 800 800 0",
     })
     monkeypatch.setattr(sr, "Path", lambda _path: proc)
@@ -484,7 +531,7 @@ def test_a_group_confirmed_empty_ends_the_stop_after_sigterm(tmp_path, monkeypat
 def test_a_listing_that_never_settles_is_unavailable(tmp_path, monkeypatch) -> None:
     """A new pid in every listing never confirms an empty answer; past the bound the
     observer says it cannot answer rather than call the group empty."""
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"})
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700)})
     real_iterdir = Path.iterdir
     spawned = iter(range(5000, 6000))
 
@@ -501,7 +548,7 @@ def test_a_listing_that_never_settles_is_unavailable(tmp_path, monkeypatch) -> N
 
 
 def test_a_listing_with_unrelated_churn_that_settles_answers(tmp_path, monkeypatch) -> None:
-    proc = _fake_proc(tmp_path / "proc", {700: b"700 (leader) Z 1 700 700 0"})
+    proc = _fake_proc(tmp_path / "proc", {700: _zombie(700, 700)})
     real_iterdir = Path.iterdir
     spawned = iter([5000, 5001])
 
@@ -608,12 +655,41 @@ def test_a_kqueue_that_fails_is_unavailable_not_a_raw_oserror(monkeypatch, where
 
 
 def _killpg_references(tree: ast.AST) -> list[int]:
-    """Lines naming `killpg` in any form: `os.killpg`, an alias of it, or an import."""
-    lines = []
+    """Lines that signal a group past the runner, or could.
+
+    - `killpg` in any form: `os.killpg`, an alias of it, an import, or the whole string
+      `"killpg"`, which is what `getattr` takes.
+    - `os.kill`, whose pid argument names a group when it is 0 or negative. Only a call
+      with a positive literal shows that it does not, so any other mention counts, and
+      `REVIEWED_KILLS` lists the function whose pids were read by hand.
+
+    A name assembled at run time (`"kill" + "pg"`) is not seen.
+    """
+    lines, shown = [], set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "killpg" or isinstance(node, ast.Name) and node.id == "killpg" or isinstance(node, ast.ImportFrom) and any(alias.name == "killpg" for alias in node.names):
+        if isinstance(node, ast.Call) and _is_os_kill(node.func) and node.args:
+            pid = node.args[0]
+            if isinstance(pid, ast.Constant) and type(pid.value) is int and pid.value > 0:
+                shown.add(node.func)
+        if (isinstance(node, ast.Attribute) and node.attr == "killpg"
+                or isinstance(node, ast.Name) and node.id == "killpg"
+                or isinstance(node, ast.Constant) and node.value == "killpg"
+                or isinstance(node, ast.ImportFrom)
+                and any(alias.name == "killpg" or node.module == "os" and alias.name == "kill"
+                        for alias in node.names)
+                or _is_os_kill(node) and node not in shown):
             lines.append(node.lineno)
     return lines
+
+
+def _is_os_kill(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "kill"
+            and isinstance(node.value, ast.Name) and node.value.id == "os")
+
+
+# The one function in a moved engine that calls `os.kill`. Its pids are those `ps` or
+# `/proc` listed for the launch's nonce, so each names a single process.
+REVIEWED_KILLS = {"launch_lane.py": "signal_current_lineage"}
 
 
 @pytest.mark.parametrize("site", MOVED_SITES)
@@ -625,7 +701,11 @@ def test_a_moved_engine_never_calls_killpg_itself(site) -> None:
     if not path.exists():
         pytest.skip(f"{site} is not installed here")
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    assert _killpg_references(tree) == [], f"{site} names killpg; stop a group through subprocess_runner"
+    reviewed = [line for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name == REVIEWED_KILLS.get(site)
+                for line in _killpg_references(node)]
+    assert len(reviewed) == (site in REVIEWED_KILLS), f"{site}: a reviewed function signals more, or less"
+    assert _killpg_references(tree) == reviewed, f"{site} signals a group itself; use subprocess_runner"
 
 
 def test_reconcile_sessions_never_names_killpg() -> None:
@@ -649,5 +729,13 @@ def test_the_runner_calls_killpg_in_signal_group_alone() -> None:
 
 def test_the_guard_sees_each_spelling_of_killpg() -> None:
     for source in ("import os\nos.killpg(1, 9)\n", "from os import killpg\nkillpg(1, 9)\n",
-                   "import os\nk = os.killpg\nk(1, 9)\n"):
+                   "import os\nk = os.killpg\nk(1, 9)\n",
+                   'import os\ngetattr(os, "killpg")(5, 9)\n', "import os\nos.kill(-5, 9)\n",
+                   "import os\nos.kill(0, 9)\n", "import os\nos.kill(pid, 9)\n",
+                   "import os\nk = os.kill\nk(-5, 9)\n", "from os import kill\nkill(-5, 9)\n"):
         assert _killpg_references(ast.parse(source)), source
+
+
+def test_the_guard_passes_a_signal_to_one_process() -> None:
+    for source in ("import os\nos.kill(5, 9)\n", "process.kill()\n"):
+        assert _killpg_references(ast.parse(source)) == [], source

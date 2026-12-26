@@ -234,7 +234,7 @@ def signal_group(pgid: int, signum: int) -> str:
 
 
 def group_has_live_member(pgid: int) -> bool:
-    """Whether group ``pgid`` has a member that is not a zombie.
+    """Whether group ``pgid`` has a member that is still running.
 
     A zombie has exited, and the held leader is one once it exits, so it does not
     count. Linux signals a zombie without complaint, so there a probe cannot tell
@@ -242,14 +242,11 @@ def group_has_live_member(pgid: int) -> bool:
     from ``/proc``. Elsewhere a probe answers first: macOS signals a group with any
     live member and refuses one of zombies alone (``signal_group``); only that
     refusal, which a live member of another owner gives too, is settled by listing
-    the group with ``ps``. Raises ``GroupObserverUnavailable`` when ``/proc`` cannot
-    show the group empty (``_proc_has_live_member`` names each case), or when neither
-    can be read, rather than report a group empty that may not be. A probe that fails
-    other than ``ESRCH`` or ``EPERM`` raises its raw ``OSError``.
-
-    Not probed: on Linux, a thread-group leader whose main thread has exited while
-    its other threads run is said to read ``Z`` in ``/proc/<pid>/stat``; such a member
-    would count as not live here.
+    the group with ``ps``. Raises ``GroupObserverUnavailable``, rather than report a
+    group empty that may not be, when ``/proc`` cannot show the group empty
+    (``_proc_has_live_member`` names each case), when Linux has no ``/proc`` mounted,
+    or when the ``ps`` listing fails. A probe that fails other than ``ESRCH`` or
+    ``EPERM`` raises its raw ``OSError``.
     """
     _require_group(pgid)
     proc = Path("/proc")
@@ -268,7 +265,7 @@ def group_has_live_member(pgid: int) -> bool:
 
 
 def _proc_has_live_member(proc: Path, pgid: int) -> bool:
-    """Whether ``/proc`` shows group ``pgid`` a member that is not a zombie.
+    """Whether ``/proc`` shows group ``pgid`` a member that is still running.
 
     ``True`` as soon as one is read. ``False`` only when ``/proc`` hides no process
     and the group was confirmed empty; otherwise ``GroupObserverUnavailable``:
@@ -327,14 +324,20 @@ def _proc_member(proc: Path, pid: int, pgid: int) -> bool | str:
     """``True``: a live member of ``pgid``. ``False``: not one. A string: unknown, and why.
 
     Each answer a ``stat`` read can give:
-    - read and parsed: its group and state decide, a zombie (``Z``) or dead (``X``)
-      process being no live member;
+    - read and parsed, another group's or not a zombie: its group and state decide, a
+      dead (``X``) process being no live member;
+    - a zombie (``Z``) of the group: its thread count decides. ``stat`` gives the main
+      thread's state, so a process whose main thread exited while others run reads
+      ``Z`` too, and counts more threads than that one (#1591). The count comes from
+      the same read as the state, where a listing of ``task/`` could miss a thread
+      started during it;
     - ``ENOENT`` or ``ESRCH``: the process exited during the scan, so it is no live
       member now; a child it forked first is the next listing's (#1529);
     - any other error (``EPERM`` under ``hidepid=1``, ``EACCES``, ``EMFILE``,
       ``ENFILE``, ``ENOMEM``, ``EIO``): unknown, since a live member may be the one
       unread (#1520);
-    - read but too short to parse, the empty read included: unknown, the same way.
+    - read but too short to parse, the empty read included, or a zombie of the group
+      with no thread count: unknown, the same way.
     """
     try:
         stat = (proc / str(pid) / "stat").read_bytes()
@@ -349,7 +352,17 @@ def _proc_member(proc: Path, pid: int, pgid: int) -> bool | str:
     if not paren or len(fields) < 3:
         return f"{pid}: stat cannot be parsed: {stat[:80]!r}"
     state, group = fields[0], fields[2]
-    return group == str(pgid).encode() and state not in (b"Z", b"X")
+    if group != str(pgid).encode() or state == b"X":
+        return False
+    if state != b"Z":
+        return True
+    if len(fields) <= _NUM_THREADS or not fields[_NUM_THREADS].isdigit():
+        return f"{pid}: a zombie's stat has no thread count: {stat[:80]!r}"
+    return int(fields[_NUM_THREADS]) > 1
+
+
+# Where ``stat``'s thread count, its 20th field, falls among those after the name.
+_NUM_THREADS = 17
 
 
 # The values a hidepid option shows that hide nothing: old kernels print the number,

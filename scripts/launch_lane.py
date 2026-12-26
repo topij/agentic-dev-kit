@@ -1892,6 +1892,8 @@ def _relay_signal(process_group: int, signum: int) -> None:
     # relay, or a member that cannot be signalled. A signal caught while a round
     # runs routes the launch to _terminate_process_group, which refuses that
     # member; one caught after the round's group check found the group empty.
+    # signal_group's ValueError, for an id below 2, cannot arrive: the id is the pid
+    # os.fork gave this parent, which is never 0, nor 1, init's.
     with contextlib.suppress(OSError):
         signal_group(process_group, signum)
 
