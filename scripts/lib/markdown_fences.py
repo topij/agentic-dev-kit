@@ -30,6 +30,7 @@ list items and the other containers are not modelled:
 * a comment opened in a list item runs to its ``-->`` past the item's end;
 * with ``inline_comments`` a ``<!--`` in the middle of a line opens a comment,
   which CommonMark reads as text;
+* without ``comments`` nothing is a comment, so a fence spelled inside one opens;
 * an opener behind ``>`` is ordinary text, and HTML blocks other than comments
   and link reference definitions are not modelled, so a fence spelled inside
   one opens.
@@ -84,10 +85,13 @@ class Scanner:
     opens a comment, and ``visible`` has every comment cut out. Without it only a
     comment that starts its line counts, as CommonMark's HTML block does; the
     whole of its closing line belongs to it, and other lines are left alone.
+    With ``comments=False`` no line is a comment, whatever ``inline_comments`` says:
+    every line is fenced code or text.
     """
 
-    def __init__(self, *, inline_comments: bool = True) -> None:
-        self._inline = inline_comments
+    def __init__(self, *, inline_comments: bool = True, comments: bool = True) -> None:
+        self._comments = comments
+        self._inline = inline_comments and comments
         self._fence = ""
         self._base = 0  # content column of the open fence's opener
         self._comment = False
@@ -154,7 +158,7 @@ class Scanner:
             self._fence = run
             self._base = prefix.end() if prefix.end() > indent else 0
             return Line(FENCE, "", True)
-        if expanded.startswith("<!--", prefix.end()):
+        if self._comments and expanded.startswith("<!--", prefix.end()):
             if self._inline:
                 return Line(COMMENT, self._uncomment(line))
             self._comment = "-->" not in expanded[prefix.end() + 2:]
@@ -162,7 +166,7 @@ class Scanner:
         return self._text(line)
 
 
-def scan(lines: Iterable[str], *, inline_comments: bool = True) -> list[Line]:
+def scan(lines: Iterable[str], *, inline_comments: bool = True, comments: bool = True) -> list[Line]:
     """One :class:`Line` for each of ``lines``."""
-    scanner = Scanner(inline_comments=inline_comments)
+    scanner = Scanner(inline_comments=inline_comments, comments=comments)
     return [scanner.feed(line) for line in lines]

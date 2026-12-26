@@ -156,6 +156,19 @@ def test_without_inline_comments_only_a_line_start_opens_one(document, kinds) ->
     assert _kinds(document, inline_comments=False) == kinds
 
 
+@pytest.mark.parametrize("inline", [False, True])
+@pytest.mark.parametrize("document, kinds", [
+    ("<!--\n```\n-->\nx", "TFFF"),
+    ("<!-- c -->\nx", "TT"),
+    ("a <!-- b\n- ```\n  x\ny", "TFFT"),
+])
+def test_without_comments_every_line_is_fence_or_text(document, kinds, inline) -> None:
+    assert _kinds(document, inline_comments=inline, comments=False) == kinds
+    lines = scan(document.split("\n"), inline_comments=inline, comments=False)
+    assert [line.visible for line in lines] == [
+        line if kind == "T" else "" for line, kind in zip(document.split("\n"), kinds, strict=True)]
+
+
 @pytest.mark.parametrize("line", [
     "- " * 32700 + "x",
     "- " * 32700 + "```",

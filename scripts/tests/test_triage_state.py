@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -20,9 +21,9 @@ sys.path.insert(0, str(ENGINE_DIR / "lib"))
 
 import triage.gate as gate  # noqa: E402
 import triage.storage as storage  # noqa: E402
-from triage.canonical import dumps, loads_exact  # noqa: E402
+from triage.canonical import digest_bytes, dumps, loads_exact  # noqa: E402
 from triage.engine import run  # noqa: E402
-from triage.inbox import parse  # noqa: E402
+from triage.inbox import Candidate, parse  # noqa: E402
 from triage.model import TriageError  # noqa: E402
 from triage.providers import FakeTracker  # noqa: E402
 from triage.storage import (  # noqa: E402
@@ -67,10 +68,30 @@ def test_fixture_git_ignores_a_hostile_caller_environment(hostile_git: HostileGi
     hostile_git.build(lambda: _triage_repository(tmp_path))
 
 
+def _omits_the_first_entry(state: dict) -> list[dict]:
+    return [{**state["frozen_snapshot"]["content"]["candidate_index"][1], "candidate_id": "TRI-01"}]
+
+
+# An inbox whose entry holds a list item's fence, and the one block the engine at
+# 15ad0f7f read from it, captured by running that commit (#837, #1171).
+_LIST_FENCE_BLOCKS = b"- **First.** steps:\n- ```\n  make test\n  ```\n- **Second.** x\n"
+
+
+def _swallows_the_entry_after_a_list_items_fence(state: dict) -> list[dict]:
+    block = _LIST_FENCE_BLOCKS
+    return [Candidate("TRI-01", "2026-01-02", block, digest_bytes(block), 0, 0).record()]
+
+
+@pytest.mark.parametrize("blocks, old_index", [
+    (None, _omits_the_first_entry),
+    (_LIST_FENCE_BLOCKS, _swallows_the_entry_after_a_list_items_fence),
+])
 def test_saved_index_that_omits_historical_entry_is_refused_before_tracker_calls(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocks: bytes | None, old_index: Callable[[dict], list[dict]]
 ) -> None:
     repo = _triage_repository(tmp_path)
+    if blocks is not None:
+        (repo / "docs/kit-friction-log.md").write_bytes(b"# Log\n\n## 2026-01-02\n\n" + blocks)
     state_root = tmp_path / "state-root"
     monkeypatch.setenv("DEVKIT_STATE_ROOT", str(state_root))
     candidates = parse((repo / "docs/kit-friction-log.md").read_bytes())
@@ -88,11 +109,8 @@ def test_saved_index_that_omits_historical_entry_is_refused_before_tracker_calls
     drafted = run("new", context="interactive", request={"proposals": proposals}, start=repo)
     state_path = state_root / "triage/triage-pipeline-state_live.json"
     state = loads_exact(state_path.read_bytes())
-    old_open = {
-        **state["frozen_snapshot"]["content"]["candidate_index"][1],
-        "candidate_id": "TRI-01",
-    }
-    state["frozen_snapshot"]["content"]["candidate_index"] = [old_open]
+    assert len(state["frozen_snapshot"]["content"]["candidate_index"]) == 2
+    state["frozen_snapshot"]["content"]["candidate_index"] = old_index(state)
     frozen_path = Path(drafted["frozen_snapshot"])
     frozen = loads_exact(frozen_path.read_bytes())
     frozen["frozen_snapshot"] = state["frozen_snapshot"]
